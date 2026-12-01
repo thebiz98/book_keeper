@@ -78,6 +78,13 @@ Object.defineProperty(window, 'matchMedia', {
   })),
 });
 
+// happy-dom has no window.print; tests spy on it, which needs a function to exist.
+Object.defineProperty(window, 'print', {
+  writable: true,
+  configurable: true,
+  value: () => {},
+});
+
 // 4. Custom DOM Matchers for Vitest (compatible with @testing-library/jest-dom)
 interface CustomMatchers<R = unknown> {
   toBeInTheDocument(): R;
