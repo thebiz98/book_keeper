@@ -218,14 +218,110 @@ describe('NewPurchasePage', () => {
     await flush();
     const { act } = await import('react');
     act(() => pickItem(makeItem()));
+    await flush(10); // picking focuses Quantity on the next tick
     const cost = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="number"]')).find((i) =>
       container.querySelector(`label[for="${i.id}"]`)?.textContent?.includes('Purchase Price')
     ) as HTMLInputElement;
     typeInto(cost, '12.5');
+    // FR-47: Enter in Price moves to Line Total; Enter there adds the line.
     key(cost, { key: 'Enter' });
+    await flush(10);
+    expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(0);
+    const total = container.querySelector('#purchase-total') as HTMLInputElement;
+    expect(document.activeElement).toBe(total);
+    expect(total.value).toBe('12.50');
+    key(total, { key: 'Enter' });
     await flush(10);
     expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(1);
     expect(document.activeElement).toBe(container.querySelector('[data-testid="stub-search"]'));
+  });
+
+  describe('Line Total box (FR-47, DD-82)', () => {
+    const priceInput = (c: HTMLElement) => c.querySelector('#purchase-price') as HTMLInputElement;
+    const totalInput = (c: HTMLElement) => c.querySelector('#purchase-total') as HTMLInputElement;
+    const qtyInput = (c: HTMLElement) => c.querySelector('#purchase-qty') as HTMLInputElement;
+
+    async function pickBox(container: HTMLElement, qty: string) {
+      const { act } = await import('react');
+      act(() => pickItem(makeItem({ bundles: [box] })));
+      typeInto(container.querySelector('select') as HTMLSelectElement, '5');
+      typeInto(qtyInput(container), qty);
+    }
+
+    it('shows qty × price, and a typed total rewrites the price; the line is added at total ÷ qty', async () => {
+      const { container, api } = mount();
+      await flush();
+      await pickBox(container, '3');
+      typeInto(priceInput(container), '100');
+      expect(totalInput(container).value).toBe('300.00');
+
+      typeInto(totalInput(container), '290');
+      expect(priceInput(container).value).toBe('96.67');
+      expect(priceInput(container).className).toContain('border-amber-500');
+      expect(container.querySelector('[data-testid="purchase-price-from-total"]')?.textContent).toContain('96.67 / Box');
+
+      key(totalInput(container), { key: 'Enter' });
+      await settle();
+      const row = container.querySelector('[data-testid="purchase-line"]') as HTMLElement;
+      expect(row.textContent).toContain('290.00'); // the preview's line total
+      click(byText(container, 'button', /Record Inward Stock/));
+      await flush();
+      const line = api.createPurchase.mock.calls[0][0].items[0];
+      expect(line).toMatchObject({ bundleId: 5, bundleQuantity: 3 });
+      expect(line.unitCost).toBe(290 / 3); // full precision: round2(3 × cost) = 290.00
+    });
+
+    it('a total can be typed without a price', async () => {
+      const { container } = mount();
+      await flush();
+      await pickBox(container, '4');
+      expect(totalInput(container).value).toBe('');
+      typeInto(totalInput(container), '50');
+      expect(priceInput(container).value).toBe('12.50');
+      click(byText(container, 'button', /Add Line/));
+      await settle();
+      expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(1);
+    });
+
+    it('a qty change after a typed total keeps the derived price and the total follows', async () => {
+      const { container, api } = mount();
+      await flush();
+      await pickBox(container, '3');
+      typeInto(totalInput(container), '290');
+      typeInto(qtyInput(container), '6');
+      expect(priceInput(container).value).toBe('96.67');
+      expect(totalInput(container).value).toBe('580.00');
+      expect(priceInput(container).className).not.toContain('border-amber-500');
+      click(byText(container, 'button', /Add Line/));
+      await settle();
+      click(byText(container, 'button', /Record Inward Stock/));
+      await flush();
+      expect(api.createPurchase.mock.calls[0][0].items[0].unitCost).toBe(290 / 3);
+    });
+
+    it('editing the price after a total drops the typed total', async () => {
+      const { container } = mount();
+      await flush();
+      await pickBox(container, '3');
+      typeInto(totalInput(container), '290');
+      typeInto(priceInput(container), '90');
+      expect(totalInput(container).value).toBe('270.00');
+      expect(priceInput(container).className).not.toContain('border-amber-500');
+    });
+
+    it('the total takes at most 2 decimals; no price and no total is refused', async () => {
+      const { container } = mount();
+      await flush();
+      await pickBox(container, '3');
+      typeInto(totalInput(container), '10.99');
+      typeInto(totalInput(container), '10.999');
+      expect(totalInput(container).value).toBe('10.99');
+      typeInto(totalInput(container), '');
+      click(byText(container, 'button', /Add Line/));
+      await flush();
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe('Enter a unit cost (0 or more)');
+      expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(0);
+    });
   });
 
   it('Alt+B opens the bundle modal for the selected item and auto-selects the new bundle', async () => {

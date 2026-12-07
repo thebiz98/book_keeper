@@ -4,6 +4,7 @@ import { api } from '@/api';
 import { errorMessage } from '@/api/errors';
 import { todayLocal } from '@/lib/dates';
 import { usePreview } from '@/hooks/usePreview';
+import { useLineAmount } from '@/hooks/useLineAmount';
 import type {
   BillPreview,
   CreatePurchasePayload,
@@ -77,7 +78,13 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
   const [selectedItem, setSelectedItem] = useState<ItemSearchResult | null>(null);
   const [unitChoice, setUnitChoice] = useState<number>(BASE); // BASE (0) or bundleId
   const [quantity, setQuantity] = useState<number>(1);
-  const [unitCostText, setUnitCostText] = useState<string>('');
+  // FR-47 / DD-82: price per selected unit and the Line Total box (input arithmetic, DD-56 amendment).
+  const amount = useLineAmount(quantity, {
+    qty: 'Quantity must be greater than 0',
+    price: 'Enter a unit cost (0 or more)',
+  });
+  // reset/editPrice/editTotal/setPrice only call the state setter, so an older render's copy is safe in callbacks.
+  const resetAmount = amount.reset;
   const [draftError, setDraftError] = useState<string | null>(null);
 
   const [lines, setLines] = useState<PurchaseLine[]>([]);
@@ -100,6 +107,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
 
   const searchWrapRef = useRef<HTMLDivElement>(null);
   const costRef = useRef<HTMLInputElement>(null);
+  const totalRef = useRef<HTMLInputElement>(null);
   /** Non-null while the New Item quick-create modal is open (holds the pre-filled name). */
   const [quickName, setQuickName] = useState<string | null>(null);
   const tableCardRef = useRef<HTMLDivElement>(null);
@@ -123,6 +131,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
     setSelectedItem(item);
     setUnitChoice(item.matchedBundleId ?? BASE);
     setQuantity(1);
+    resetAmount();
     setDraftError(null);
     // Same flow as New Sale: item, then quantity.
     setTimeout(() => {
@@ -183,6 +192,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
           }
         : cur
     );
+    amount.freeze();
     setUnitChoice(b.id);
   };
 
@@ -191,15 +201,20 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
       setDraftError('Select an item first');
       return;
     }
-    if (!(quantity > 0)) {
-      setDraftError('Quantity must be greater than 0');
+    // A typed total gives its cost at full precision, so the saved round2(qty × cost) is that total.
+    const res = amount.resolve();
+    if (!res.ok) {
+      setDraftError(res.message);
+      const target =
+        res.field === 'total'
+          ? totalRef.current
+          : res.field === 'price'
+            ? costRef.current
+            : (document.getElementById('purchase-qty') as HTMLInputElement | null);
+      target?.focus();
       return;
     }
-    const cost = unitCostText.trim() === '' ? NaN : Number(unitCostText);
-    if (!Number.isFinite(cost) || cost < 0) {
-      setDraftError('Enter a unit cost (0 or more)');
-      return;
-    }
+    const cost = res.rate;
     setLines((prev) => [
       ...prev,
       {
@@ -217,7 +232,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
     setSelectedItem(null);
     setUnitChoice(BASE);
     setQuantity(1);
-    setUnitCostText('');
+    amount.reset();
     setDraftError(null);
     focusSearch();
   };
@@ -311,7 +326,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
     setSelectedItem(null);
     setUnitChoice(BASE);
     setQuantity(1);
-    setUnitCostText('');
+    amount.reset();
     setDraftError(null);
     setError(null);
     setSuccessCode(null);
@@ -495,6 +510,7 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
                   setSelectedItem(null);
                   setUnitChoice(BASE);
                   setQuantity(1);
+                  amount.reset();
                   setDraftError(null);
                 }
               }}
@@ -528,7 +544,10 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
           <QuantityInput
             id="purchase-qty"
             quantity={quantity}
-            onChange={setQuantity}
+            onChange={(v) => {
+              amount.freeze(); // before the new qty: keeps a price derived from a typed total
+              setQuantity(v);
+            }}
             baseUnit={selectedItem?.baseUnit ?? 'PCS'}
             unitsPerBundle={unitsPerBundle}
             bundleName={selectedBundle?.bundleName}
@@ -546,7 +565,10 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
             onChange={(v) => {
               // The sentinel opens the modal; the unit stays as it was (FR-29).
               if (v === NEW_BUNDLE) latest.current.bundle();
-              else setUnitChoice(Number(v));
+              else {
+                amount.freeze();
+                setUnitChoice(Number(v));
+              }
             }}
             options={unitOptions}
             disabled={!selectedItem}
@@ -566,8 +588,44 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
             type="number"
             min={0}
             step="any"
-            value={unitCostText}
-            onChange={(e) => setUnitCostText(e.target.value)}
+            value={amount.priceText}
+            onChange={(e) => amount.editPrice(e.target.value)}
+            onKeyDown={(e) => {
+              // FR-47: Enter in Price moves to Line Total; Enter there adds the line.
+              if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
+              e.preventDefault();
+              totalRef.current?.focus();
+              totalRef.current?.select();
+            }}
+            autoSelectOnFocus
+            title={amount.fromTotal ? 'Set from the line total' : undefined}
+            className={`text-right font-mono${amount.fromTotal ? ' border-amber-500 dark:border-amber-600' : ''}`}
+            disabled={!selectedItem}
+          />
+        </EntryField>
+
+        <EntryField
+          label="Line Total"
+          htmlFor="purchase-total"
+          className="w-36 shrink-0"
+          helper={
+            amount.fromTotal && Number.isFinite(amount.rate) ? (
+              <span data-testid="purchase-price-from-total" className="font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                Price ₹{amount.rate.toFixed(2)} / {packLabel || 'unit'}
+              </span>
+            ) : null
+          }
+        >
+          <TextInput
+            ref={totalRef}
+            id="purchase-total"
+            type="text"
+            inputMode="decimal"
+            title="Line total. Type a different total to change the price per unit."
+            value={amount.totalText}
+            onChange={(e) => {
+              if (amount.editTotal(e.target.value)) setDraftError(null);
+            }}
             autoSelectOnFocus
             className="text-right font-mono"
             disabled={!selectedItem}
