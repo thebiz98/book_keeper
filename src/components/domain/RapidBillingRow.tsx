@@ -12,15 +12,13 @@ import type {
   LotDraw,
   ItemBundleSearchResult,
   PriorLine,
-  PreviewSaleLinePayload,
-  SaleLinePreview,
   SavedBundle,
   ItemSearchResult,
 } from '@/types';
 import type { BundleInput } from '@/types/store';
 import { api } from '@/api';
-import { errorMessage } from '@/api/errors';
 import { usePreview } from '@/hooks/usePreview';
+import { useLineAmount } from '@/hooks/useLineAmount';
 import { useEscapeLayer, useHotkeyAction } from '@/hooks/useHotkeys';
 import { Button } from '../ui/Button';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
@@ -88,9 +86,8 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
     const [bundleMrp, setBundleMrp] = useState<Record<number, number | null>>({});
     const [qty, setQty] = useState('1');
     const [unit, setUnit] = useState<string>(BASE);
-    const [rate, setRate] = useState('');
-    /** FR-47: Total box text; `null` = not typed in, so it shows the backend's qty × rate. */
-    const [typedTotal, setTypedTotal] = useState<string | null>(null);
+    /** FR-47 / DD-82: the Rate and Total boxes (input arithmetic, DD-56 amendment). */
+    const amount = useLineAmount(parseFloat(qty));
     const [error, setError] = useState<string | null>(null);
 
     const searchRef = useRef<HTMLInputElement | null>(null);
@@ -140,8 +137,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       setBundles([]);
       setQty('1');
       setUnit(BASE);
-      setRate('');
-      setTypedTotal(null);
+      amount.reset();
       setError(null);
       if (focusSearch) searchRef.current?.focus();
     };
@@ -166,7 +162,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       setBundles((prev) => (prev.some((x) => x.bundleId === b.id) ? prev : [...prev, row]));
       setBundleMrp((prev) => ({ ...prev, [b.id]: b.mrp }));
       setUnit(String(b.id));
-      setRate(String(defaultRate(item, row)));
+      amount.setPrice(defaultRate(item, row));
       setError(null);
       // After the modal's own focus restore has run.
       setTimeout(() => unitRef.current?.focus(), 0);
@@ -190,8 +186,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       }
       setUnit(next);
       const b = next === BASE ? null : list.find((x) => String(x.bundleId) === next) ?? null;
-      setRate(String(defaultRate(item, b)));
-      setTypedTotal(null);
+      amount.setPrice(defaultRate(item, b));
       setError(null);
     };
 
@@ -203,76 +198,28 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       setError(null);
       const matched = matchedBundleId != null ? it.bundles.find((b) => b.bundleId === matchedBundleId) : null;
       setUnit(matched ? String(matched.bundleId) : BASE);
-      setRate(String(defaultRate(it, matched ?? null)));
-      setTypedTotal(null);
+      amount.setPrice(defaultRate(it, matched ?? null));
     };
 
     const parsedQty = parseFloat(qty);
-    const parsedRate = parseFloat(rate);
-    const parsedTotal = typedTotal === null ? null : parseFloat(typedTotal);
 
-    // FR-47 / DD-56 / DD-82: the line total, and the rate a typed total implies, come from the backend.
-    const lineInput: PreviewSaleLinePayload | null =
-      item && Number.isFinite(parsedQty) && parsedQty > 0 && Number.isFinite(parsedRate) && parsedRate >= 0
-        ? {
-            bundleQuantity: parsedQty,
-            unitPrice: parsedRate,
-            enteredTotal: parsedTotal !== null && Number.isFinite(parsedTotal) ? parsedTotal : null,
-          }
-        : null;
-    const linePreview = usePreview<PreviewSaleLinePayload, SaleLinePreview>({
-      input: lineInput,
-      fetcher: async (p) => api.previewSaleLine(p),
-    });
-    const lineData = lineInput ? linePreview.data : null;
-    const totalShown = typedTotal ?? (lineData ? lineData.lineTotal.toFixed(2) : '');
-    /** The rate the line will be added at, when the typed total changes it. */
-    const newRate =
-      typedTotal !== null && lineData && Math.abs(lineData.unitPrice - parsedRate) > 1e-9 ? lineData.unitPrice : null;
-    const committing = useRef(false);
-
-    const commit = async () => {
+    const commit = () => {
       if (!item) {
         searchRef.current?.focus();
         return;
       }
-      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
-        setError('Enter a quantity greater than 0');
-        qtyRef.current?.focus();
+      // A typed total gives its rate at full precision, so the saved round2(qty × rate) is that total.
+      const res = amount.resolve();
+      if (!res.ok) {
+        setError(res.message);
+        (res.field === 'qty' ? qtyRef : res.field === 'price' ? rateRef : totalRef).current?.focus();
         return;
-      }
-      if (!Number.isFinite(parsedRate) || parsedRate < 0) {
-        setError('Enter a valid rate');
-        rateRef.current?.focus();
-        return;
-      }
-      let lineRate = parsedRate;
-      if (parsedTotal !== null) {
-        if (!Number.isFinite(parsedTotal) || parsedTotal < 0) {
-          setError('Enter a valid total');
-          totalRef.current?.focus();
-          return;
-        }
-        // DD-82: ask the backend for the rate of exactly this total (the live preview may lag a keystroke).
-        if (committing.current) return;
-        committing.current = true;
-        try {
-          lineRate = (
-            await api.previewSaleLine({ bundleQuantity: parsedQty, unitPrice: parsedRate, enteredTotal: parsedTotal })
-          ).unitPrice;
-        } catch (e) {
-          setError(errorMessage(e));
-          totalRef.current?.focus();
-          return;
-        } finally {
-          committing.current = false;
-        }
       }
       const ok = onAddLine?.({
         item,
         quantity: parsedQty,
         bundle: selectedBundle ? toBundleInput(selectedBundle, bundleMrp[selectedBundle.bundleId] ?? null) : null,
-        rate: lineRate,
+        rate: res.rate,
       });
       if (ok === false) {
         setError(`Cannot add "${item.name}": invalid quantity or rate`);
@@ -322,7 +269,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         if (e.repeat) return;
-        void commit();
+        commit();
       }
     };
 
@@ -366,8 +313,8 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               value={qty}
               onChange={(e) => {
                 if (NUMBER_RE.test(e.target.value)) {
+                  amount.freeze(); // before the new qty: keeps a rate derived from a typed total
                   setQty(e.target.value);
-                  setTypedTotal(null);
                   setError(null);
                 }
               }}
@@ -406,17 +353,17 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               inputMode="decimal"
               placeholder="Rate"
               disabled={!item}
-              value={rate}
+              title={amount.fromTotal ? 'Set from the item total' : undefined}
+              value={amount.priceText}
               onChange={(e) => {
                 if (NUMBER_RE.test(e.target.value)) {
-                  setRate(e.target.value);
-                  setTypedTotal(null);
+                  amount.editPrice(e.target.value);
                   setError(null);
                 }
               }}
               onFocus={(e) => e.currentTarget.select()}
               onKeyDown={onRateKeyDown}
-              className={inputClass}
+              className={cn(inputClass, amount.fromTotal && 'border-amber-500 dark:border-amber-600')}
             />
           </div>
 
@@ -430,16 +377,13 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               placeholder="Total"
               title="Item total. Type a different total to change this line's rate."
               disabled={!item}
-              value={totalShown}
+              value={amount.totalText}
               onChange={(e) => {
-                if (NUMBER_RE.test(e.target.value)) {
-                  setTypedTotal(e.target.value);
-                  setError(null);
-                }
+                if (amount.editTotal(e.target.value)) setError(null);
               }}
               onFocus={(e) => e.currentTarget.select()}
               onKeyDown={onTotalKeyDown}
-              className={cn(inputClass, newRate !== null && 'border-amber-500 dark:border-amber-600')}
+              className={inputClass}
             />
           </div>
 
@@ -449,7 +393,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
             variant="primary"
             size="md"
             disabled={!item}
-            onClick={() => void commit()}
+            onClick={commit}
             leftIcon={<Plus className="h-4 w-4" />}
             className="shrink-0"
           >
@@ -482,14 +426,6 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               <span>
                 MRP: {mrpShown != null ? <CurrencyDisplay amount={mrpShown} size="sm" /> : '—'}
               </span>
-              {newRate !== null && (
-                <>
-                  <span>|</span>
-                  <span data-testid="line-new-rate" className="font-sans font-semibold text-amber-700 dark:text-amber-400">
-                    Rate becomes <CurrencyDisplay amount={newRate} size="sm" className="text-inherit" />
-                  </span>
-                </>
-              )}
             </div>
             {/* FR-48: one row per lot, below the stock line. */}
             {draw && <LotDrawLine draw={draw} baseUnit={item.baseUnit} />}
