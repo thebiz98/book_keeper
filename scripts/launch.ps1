@@ -1,5 +1,6 @@
 # Book Keeper launcher (started by launch.cmd).
-#   1. Pulls updates from GitHub (fast-forward only; skipped when offline or not possible).
+#   1. Switches to the main branch if another one is checked out, then pulls main from GitHub
+#      (fast-forward only; skipped when offline or not possible). Only main is ever built.
 #   2. Rebuilds target\release\book-keeper.exe only when the checked-out commit differs from
 #      the one the exe was built from (stamp file target\release\.built-commit).
 #   3. Starts the exe and closes this console.
@@ -50,8 +51,35 @@ if (Get-Process book-keeper -ErrorAction SilentlyContinue) {
 
 # 1. Updates. GIT_TERMINAL_PROMPT=0 makes git fail instead of waiting for a login prompt.
 $env:GIT_TERMINAL_PROMPT = '0'
+# Git's file monitor is a background git.exe that stays attached to this console and keeps the
+# window open after the launcher exits, so turn it off for every git command run from here.
+$env:GIT_CONFIG_COUNT = '2'
+$env:GIT_CONFIG_KEY_0 = 'core.useBuiltinFSMonitor'
+$env:GIT_CONFIG_VALUE_0 = 'false'
+$env:GIT_CONFIG_KEY_1 = 'core.fsmonitor'
+$env:GIT_CONFIG_VALUE_1 = 'false'
+
+if ((& git rev-parse --abbrev-ref HEAD) -ne 'main') {
+    # Git would carry uncommitted edits over to main, so leave a folder with unfinished work alone.
+    $unfinished = & git status --porcelain --untracked-files=no
+    if (-not $unfinished) {
+        Write-Host 'Switching to the main branch...'
+        & git checkout --quiet main
+    }
+    if ((& git rev-parse --abbrev-ref HEAD) -ne 'main') {
+        Show-Console
+        Write-Host 'Could not switch to the main branch (there may be uncommitted changes). Nothing was updated.' -ForegroundColor Yellow
+        if (Test-Path $exe) {
+            Read-Host 'Press Enter to open the last built version of Book Keeper'
+            Start-App
+        }
+        Read-Host 'Press Enter to close'
+        exit 1
+    }
+}
+
 Write-Host 'Checking for updates...'
-& git pull --ff-only --quiet
+& git pull --ff-only --quiet origin main
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Could not get updates (offline, or local changes). Opening the current version.' -ForegroundColor Yellow
 }
