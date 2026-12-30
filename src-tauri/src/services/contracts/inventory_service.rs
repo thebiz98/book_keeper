@@ -1,9 +1,10 @@
 use crate::core::dtos::{
-    AdjustmentListRow, ItemBillRef, ItemLot, LotDraw, OpeningQuantityResult, Paginated, PreviewServiceCostPayload, PriorLine, ServiceCostPreview, SetItemStockPayload, SetItemStockResult, StockAdjustmentPayload,
+    AdjustmentListRow, ItemBillRef, ItemLot, LineLots, LotDraw, OpeningQuantityResult, Paginated, PreviewServiceCostPayload, PriorLine, ServiceCostPreview, SetItemStockPayload, SetItemStockResult, StockAdjustmentPayload,
     StockAdjustmentPreview, StockAdjustmentResult, UpdateOpeningQuantityPayload, AdjustmentUndoGuard,
 };
 use crate::core::entities::{PurchaseItem};
 use crate::core::error::AppError;
+use crate::core::lot_draw::LotPick;
 use crate::core::value_objects::{LotSource, OutflowSourceType};
 use crate::data::contracts::unit_of_work::TransactionContext;
 use super::inventory_allocation_strategy::DepletionResult;
@@ -46,6 +47,29 @@ pub struct ReturnUndoPlan {
     pub steps: Vec<ReturnUndoStep>,
 }
 
+/// One line's demand on one item, for [`InventoryService::plan_stock_draws`] (FR-63).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct StockDraw {
+    pub item_id: i64,
+    pub quantity: f64,
+    /// Lots the user picked, in order; empty = the strategy's order only.
+    pub picks: Vec<LotPick>,
+}
+
+/// Where one [`StockDraw`] takes its stock from. `view` is what the UI shows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlannedStockDraw {
+    pub item_id: i64,
+    pub quantity: f64,
+    /// `(lot id, units)` in draw order.
+    pub takes: Vec<(i64, f64)>,
+    pub view: LineLots,
+    /// Stock of the item over all its lots.
+    pub available: f64,
+    /// Units this draw and the ones before it need beyond `available`; 0 when covered.
+    pub shortfall: f64,
+}
+
 /// Sole writer of `items.current_stock` / `is_low_stock`, lot `remaining_quantity`, allocation
 /// `returned_quantity` and the outflow/allocation rows (NFR-05). Invariant after every call:
 /// `current_stock == Σ lot.remaining_quantity` per item (± EPS).
@@ -66,6 +90,33 @@ pub trait InventoryService: Send + Sync {
         item_id: i64,
         required_base_qty: f64,
     ) -> Result<DepletionResult, AppError>;
+
+    /// FR-63: decides the lots of all draws of one operation together (picks first, then the
+    /// strategy's order; see `core::lot_draw`). Read-only. An unusable pick comes back as
+    /// `view.pick_error` so a preview can still show the lots; the post methods refuse it.
+    fn plan_stock_draws(
+        &self,
+        uow: &mut dyn TransactionContext,
+        draws: &[StockDraw],
+    ) -> Result<Vec<PlannedStockDraw>, AppError>;
+
+    /// Writes a planned draw for a sale line and lowers the cache. Post the draws of one plan in
+    /// order and before any other stock change. A pick error is `ValidationError(lot_picks)`.
+    fn post_sale_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<(), AppError>;
+
+    /// The outflow twin of [`Self::post_sale_draw`]. Returns the cost of the units.
+    fn post_outflow_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        source_type: OutflowSourceType,
+        source_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<f64, AppError>;
 
     /// Creates a purchase lot and increments the cache by the lot's remaining quantity.
     fn add_stock_for_purchase(
@@ -255,6 +306,33 @@ pub trait InventoryService: Send + Sync {
 }
 
 impl<T: InventoryService + ?Sized> InventoryService for std::sync::Arc<T> {
+    fn plan_stock_draws(
+        &self,
+        uow: &mut dyn TransactionContext,
+        draws: &[StockDraw],
+    ) -> Result<Vec<PlannedStockDraw>, AppError> {
+        (**self).plan_stock_draws(uow, draws)
+    }
+
+    fn post_sale_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<(), AppError> {
+        (**self).post_sale_draw(uow, sale_item_id, draw)
+    }
+
+    fn post_outflow_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        source_type: OutflowSourceType,
+        source_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<f64, AppError> {
+        (**self).post_outflow_draw(uow, source_type, source_id, draw)
+    }
+
     fn validate_stock_availability(
         &self,
         uow: &mut dyn TransactionContext,

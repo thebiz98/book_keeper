@@ -309,6 +309,26 @@ pub struct LotDrawLot {
     pub remaining_quantity: f64,
     /// Part of the requested quantity taken from this lot, after the prior lines' quantity is consumed first.
     pub draw_quantity: f64,
+    /// FR-63: units this line may pick from the lot (what earlier lines' picks leave).
+    #[serde(default)]
+    pub free_quantity: f64,
+    /// Date of the lot's bill.
+    #[serde(default)]
+    pub transaction_date: String,
+    /// 1-based place in the user's picks; `None` = not picked.
+    #[serde(default)]
+    pub pick_order: Option<i64>,
+}
+
+/// The lots of one line and what it takes from each (FR-63).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LineLots {
+    /// In the strategy's order (oldest first).
+    pub lots: Vec<LotDrawLot>,
+    pub draw_cost: f64,
+    /// Why the picks cannot be used; saving would be refused with the same message.
+    #[serde(default)]
+    pub pick_error: Option<String>,
 }
 
 /// Base-unit quantity of an earlier cart line (FR-31, FR-37): the backend expands service lines

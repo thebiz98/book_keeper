@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use crate::core::constants::EPS;
 use crate::core::dtos::{
-    AdjustmentListRow, ItemBillRef, ItemLot, LotDraw, LotDrawComponent, OpeningQuantityResult, UpdateOpeningQuantityPayload, AdjustmentUndoGuard, AdjustmentUndoReason, LotDrawLot, PageRequest, Paginated, PreviewServiceCostPayload, PriorLine,
+    AdjustmentListRow, ItemBillRef, ItemLot, LineLots, LotDraw, LotDrawComponent, OpeningQuantityResult, UpdateOpeningQuantityPayload, AdjustmentUndoGuard, AdjustmentUndoReason, LotDrawLot, PageRequest, Paginated, PreviewServiceCostPayload, PriorLine,
     ServiceCostPreview, SetItemStockPayload, SetItemStockResult, SetStockMode, SetStockOption, StockAdjustmentPayload,
     StockAdjustmentPreview, StockAdjustmentResult, UndoableWriteoff,
 };
@@ -11,6 +11,7 @@ use crate::core::entities::{
     Item, PurchaseItem, PurchaseTransaction, ReturnTransaction, StockAdjustment, StockOutflowAllocation,
 };
 use crate::core::error::AppError;
+use crate::core::lot_draw::{plan_lot_draws, DrawRequest, PickProblem};
 use crate::core::value_objects::{
     AdjustmentReason, ItemType, LotSource, OutflowSourceType, PaymentStatus, ReturnLineType, ReturnType,
     SettlementType, StockCondition,
@@ -20,7 +21,7 @@ use crate::services::contracts::inventory_allocation_strategy::{
     DepletionResult, InventoryAllocationStrategy,
 };
 use crate::services::contracts::inventory_service::{
-    InventoryService, LotEdit, ReturnUndoPlan, ReturnUndoStep, VendorReturnCost,
+    InventoryService, LotEdit, PlannedStockDraw, StockDraw, ReturnUndoPlan, ReturnUndoStep, VendorReturnCost,
 };
 
 /// Sole writer of the stock cache and lot/allocation state. The strategy is injected (DD-08);
@@ -102,6 +103,36 @@ pub(crate) fn lot_floor(uow: &mut dyn TransactionContext, lot: &PurchaseItem) ->
     Ok(drawn.max(lot.quantity - lot.remaining_quantity).max(0.0))
 }
 
+/// FR-63: a pick problem in the user's words, naming the lot by its bill code.
+fn pick_message(p: &PickProblem, item: &Item, lots: &[ItemLot]) -> String {
+    let code = |id: i64| {
+        lots.iter().find(|l| l.purchase_item_id == id).map_or_else(|| format!("#{id}"), |l| l.transaction_code.clone())
+    };
+    let q = |n: f64| format!("{}", (n * 1000.0).round() / 1000.0);
+    let (name, unit) = (&item.name, &item.base_unit);
+    match p {
+        PickProblem::Duplicate { lot_id } => format!("'{name}': lot {} is picked twice", code(*lot_id)),
+        PickProblem::BadQuantity { lot_id } => {
+            format!("'{name}': enter a quantity greater than 0 for lot {}", code(*lot_id))
+        }
+        PickProblem::OverLine { picked, needed } => format!(
+            "'{name}': the lots add up to {} {unit}, but the line needs {} {unit}",
+            q(*picked),
+            q(*needed)
+        ),
+        PickProblem::OverFree { lot_id, picked, free } => format!(
+            "'{name}': lot {} has only {} {unit} free, but {} {unit} was entered",
+            code(*lot_id),
+            q(*free),
+            q(*picked)
+        ),
+        PickProblem::OnlyTypedLeft { short } => format!(
+            "'{name}': {} {unit} have no lot. The other lots are used up, so raise a lot's quantity",
+            q(*short)
+        ),
+    }
+}
+
 /// S2 / DD-95: puts `back` units on a lot (a sale or outflow reversal). Never clamped: more than
 /// the lot's own quantity (or a negative result) means the stock records disagree, so the whole
 /// command fails with `STOCK_INVARIANT` and its transaction rolls back.
@@ -128,42 +159,79 @@ fn stock_invariant(uow: &mut dyn TransactionContext, lot: &PurchaseItem) -> Resu
 
 impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryServiceImpl<S, U> {
 
-    /// FR-31 draw over one item's open lots in the strategy's order, skipping `skip` base units that
-    /// earlier cart lines will take first. Returns `(lots, cost, available, shortfall)`; units beyond
-    /// the stock cost nothing and show up as shortfall.
-    fn draw_lots(
+    /// The planned draws of one item in line order, as
+    /// [`InventoryService::plan_stock_draws`] returns them.
+    fn plan_item_draws(
         &self,
         tx: &mut dyn TransactionContext,
-        item_id: i64,
-        quantity: f64,
-        skip: f64,
-    ) -> Result<(Vec<LotDrawLot>, f64, f64, f64), AppError> {
-        let open = self.strategy.open_lots_in_draw_order(tx, item_id)?;
-        let info = tx.purchases().list_lots_for_item(item_id)?;
-        let mut skip_left = skip;
-        let mut left = quantity;
-        let (mut lots, mut cost, mut available) = (Vec::with_capacity(open.len()), 0.0, 0.0);
-        for lot in open {
-            let rem = lot.remaining_quantity;
-            let after_skip = (rem - skip_left).max(0.0);
-            skip_left = (skip_left - rem).max(0.0);
-            let draw = after_skip.min(left);
-            left -= draw;
-            cost += draw * lot.unit_cost;
-            available += rem;
-            let meta = info.iter().find(|l| l.purchase_item_id == lot.id);
-            lots.push(LotDrawLot {
-                purchase_item_id: lot.id,
-                transaction_code: meta.map(|m| m.transaction_code.clone()).unwrap_or_default(),
-                source: meta.map(|m| m.source).unwrap_or(LotSource::Purchase),
-                unit_cost: lot.unit_cost,
-                remaining_quantity: rem,
-                draw_quantity: draw,
+        item: &Item,
+        draws: &[&StockDraw],
+    ) -> Result<Vec<PlannedStockDraw>, AppError> {
+        let open = self.strategy.open_lots_in_draw_order(tx, item.id)?;
+        let info = tx.purchases().list_lots_for_item(item.id)?;
+        let lots: Vec<(i64, f64)> = open.iter().map(|l| (l.id, l.remaining_quantity)).collect();
+        let available: f64 = lots.iter().map(|l| l.1).sum();
+        let requests: Vec<DrawRequest> =
+            draws.iter().map(|d| DrawRequest { quantity: d.quantity, picks: &d.picks }).collect();
+        let mut needed = 0.0;
+        let mut out = Vec::with_capacity(draws.len());
+        for (d, plan) in draws.iter().zip(plan_lot_draws(&lots, &requests)) {
+            needed += d.quantity;
+            let foreign = d.picks.iter().any(|p| !info.iter().any(|l| l.purchase_item_id == p.purchase_item_id));
+            let pick_error = if foreign {
+                Some(format!("A picked lot does not belong to '{}'", item.name))
+            } else {
+                plan.problem.as_ref().map(|p| pick_message(p, item, &info))
+            };
+            let mut view = LineLots { lots: Vec::with_capacity(open.len()), draw_cost: 0.0, pick_error };
+            for lot in &open {
+                let of = |list: &[(i64, f64)]| list.iter().find(|t| t.0 == lot.id).map_or(0.0, |t| t.1);
+                let draw = of(&plan.takes);
+                view.draw_cost += draw * lot.unit_cost;
+                let meta = info.iter().find(|l| l.purchase_item_id == lot.id);
+                view.lots.push(LotDrawLot {
+                    purchase_item_id: lot.id,
+                    transaction_code: meta.map(|m| m.transaction_code.clone()).unwrap_or_default(),
+                    source: meta.map(|m| m.source).unwrap_or(LotSource::Purchase),
+                    unit_cost: lot.unit_cost,
+                    remaining_quantity: lot.remaining_quantity,
+                    draw_quantity: draw,
+                    free_quantity: of(&plan.free),
+                    transaction_date: meta.map(|m| m.transaction_date.clone()).unwrap_or_default(),
+                    pick_order: d.picks.iter().position(|p| p.purchase_item_id == lot.id).map(|i| i as i64 + 1),
+                });
+            }
+            let short = needed - available;
+            out.push(PlannedStockDraw {
+                item_id: item.id,
+                quantity: d.quantity,
+                takes: plan.takes,
+                view,
+                available,
+                shortfall: if short > EPS { short } else { 0.0 },
             });
         }
-        let short = skip + quantity - available;
-        Ok((lots, cost, available, if short > EPS { short } else { 0.0 }))
+        Ok(out)
     }
+
+    /// The takes of a planned draw, once it is known to be writable: no pick error, fully covered.
+    fn postable<'a>(&self, uow: &mut dyn TransactionContext, d: &'a PlannedStockDraw) -> Result<&'a [(i64, f64)], AppError> {
+        if let Some(message) = &d.view.pick_error {
+            return Err(validation("lot_picks", message.clone()));
+        }
+        let taken: f64 = d.takes.iter().map(|t| t.1).sum();
+        if taken + EPS < d.quantity {
+            let item = find_item(uow, d.item_id)?;
+            return Err(AppError::InsufficientStockError {
+                item_id: item.id,
+                item_name: item.name,
+                required: d.quantity,
+                available: taken,
+            });
+        }
+        Ok(&d.takes)
+    }
+
     /// FR-20: pushes a new lot cost into everything costed from the lot: sale allocations,
     /// adjustment / replacement outflow rows, and the stored `RETURN_ITEM.cost_amount` of linked
     /// customer lines (replayed) and replacement lines (outflow rows walked in id order).
@@ -887,6 +955,53 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
         Ok(depletion)
     }
 
+    fn plan_stock_draws(
+        &self,
+        uow: &mut dyn TransactionContext,
+        draws: &[StockDraw],
+    ) -> Result<Vec<PlannedStockDraw>, AppError> {
+        let mut out: Vec<PlannedStockDraw> = vec![PlannedStockDraw::default(); draws.len()];
+        let mut item_ids: Vec<i64> = draws.iter().map(|d| d.item_id).collect();
+        item_ids.sort_unstable();
+        item_ids.dedup();
+        for item_id in item_ids {
+            let item = find_item(uow, item_id)?;
+            let (places, own): (Vec<usize>, Vec<&StockDraw>) =
+                draws.iter().enumerate().filter(|(_, d)| d.item_id == item_id).unzip();
+            for (place, plan) in places.into_iter().zip(self.plan_item_draws(uow, &item, &own)?) {
+                out[place] = plan;
+            }
+        }
+        Ok(out)
+    }
+
+    fn post_sale_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<(), AppError> {
+        let takes = self.postable(uow, draw)?;
+        self.strategy.post_sale_takes(uow, sale_item_id, takes)?;
+        let moved: f64 = takes.iter().map(|t| t.1).sum();
+        uow.items().apply_stock_delta(draw.item_id, -moved)
+    }
+
+    fn post_outflow_draw(
+        &self,
+        uow: &mut dyn TransactionContext,
+        source_type: OutflowSourceType,
+        source_id: i64,
+        draw: &PlannedStockDraw,
+    ) -> Result<f64, AppError> {
+        reject_service(&find_item(uow, draw.item_id)?)?;
+        let takes = self.postable(uow, draw)?;
+        let out = self.strategy.post_outflow_takes(uow, source_type, source_id, takes)?;
+        let moved: f64 = takes.iter().map(|t| t.1).sum();
+        uow.items().apply_stock_delta(draw.item_id, -moved)?;
+        Ok(out.total_cost)
+    }
+
     fn add_stock_for_purchase(
         &self,
         uow: &mut dyn TransactionContext,
@@ -1221,54 +1336,60 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
         let mut tx = self.uow.begin_read()?;
         let item = find_item(&mut *tx, item_id)?;
 
-        // Base units each stocked item has already been promised to earlier cart lines; a service
-        // line counts as its components (FR-37, expanded here so the UI never knows the rule).
-        let mut prior: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+        // Earlier cart lines come first; a service line counts as its components (FR-37, expanded
+        // here so the UI never knows the rule).
+        let mut draws: Vec<StockDraw> = Vec::new();
         for p in prior_lines {
             let pi = find_item(&mut *tx, p.item_id)?;
             if pi.item_type == ItemType::Service {
                 for c in tx.service_components().list_for_service(pi.id)? {
-                    *prior.entry(c.component_item_id).or_insert(0.0) += p.quantity * c.quantity_per_unit;
+                    draws.push(StockDraw { item_id: c.component_item_id, quantity: p.quantity * c.quantity_per_unit, picks: Vec::new() });
                 }
             } else {
-                *prior.entry(pi.id).or_insert(0.0) += p.quantity;
+                draws.push(StockDraw { item_id: pi.id, quantity: p.quantity, picks: Vec::new() });
             }
         }
+        let prior_count = draws.len();
 
         if item.item_type == ItemType::Physical {
-            let skip = prior.get(&item_id).copied().unwrap_or(0.0);
-            let (lots, cost, available, shortfall) = self.draw_lots(&mut *tx, item_id, quantity, skip)?;
+            draws.push(StockDraw { item_id, quantity, picks: Vec::new() });
+            let d = self.plan_stock_draws(&mut *tx, &draws)?.remove(prior_count);
             return Ok(LotDraw {
-                lots,
-                draw_cost: cost,
-                available,
-                shortfall,
+                line_cost: d.view.draw_cost,
+                draw_cost: d.view.draw_cost,
+                lots: d.view.lots,
+                available: d.available,
+                shortfall: d.shortfall,
                 components: Vec::new(),
                 components_cost: 0.0,
                 misc_cost: 0.0,
-                line_cost: cost,
             });
         }
 
+        let parts = tx.service_components().list_for_service(item_id)?;
+        draws.extend(parts.iter().map(|c| StockDraw {
+            item_id: c.component_item_id,
+            quantity: quantity * c.quantity_per_unit,
+            picks: Vec::new(),
+        }));
+        let planned = self.plan_stock_draws(&mut *tx, &draws)?.split_off(prior_count);
         let mut components = Vec::new();
         let (mut components_cost, mut units_available, mut units_short) = (0.0, f64::INFINITY, 0.0_f64);
-        for c in tx.service_components().list_for_service(item_id)? {
+        for (c, d) in parts.iter().zip(planned) {
             let comp = find_item(&mut *tx, c.component_item_id)?;
-            let need = quantity * c.quantity_per_unit;
-            let skip = prior.get(&comp.id).copied().unwrap_or(0.0);
-            let (lots, cost, available, shortfall) = self.draw_lots(&mut *tx, comp.id, need, skip)?;
-            components_cost += cost;
-            units_available = units_available.min(((available - skip).max(0.0) / c.quantity_per_unit + 1e-9).floor());
-            units_short = units_short.max(shortfall / c.quantity_per_unit);
+            let skip: f64 = draws[..prior_count].iter().filter(|p| p.item_id == comp.id).map(|p| p.quantity).sum();
+            components_cost += d.view.draw_cost;
+            units_available = units_available.min(((d.available - skip).max(0.0) / c.quantity_per_unit + 1e-9).floor());
+            units_short = units_short.max(d.shortfall / c.quantity_per_unit);
             components.push(LotDrawComponent {
                 item_id: comp.id,
                 name: comp.name,
                 base_unit: comp.base_unit,
-                quantity: need,
-                lots,
-                draw_cost: cost,
-                available,
-                shortfall,
+                quantity: d.quantity,
+                lots: d.view.lots,
+                draw_cost: d.view.draw_cost,
+                available: d.available,
+                shortfall: d.shortfall,
             });
         }
         let target = item.service_cost.map(|c| round2(c * quantity)).unwrap_or(0.0);
@@ -1289,10 +1410,9 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
         let service_cost = crate::services::r#impl::item_service_impl::validate_service_cost(payload.service_cost)?;
         let mut tx = self.uow.begin_read()?;
         let rows = crate::services::r#impl::item_service_impl::validate_components(&mut *tx, None, &payload.components)?;
-        let mut components_cost = 0.0;
-        for (component_id, qty) in rows {
-            components_cost += self.draw_lots(&mut *tx, component_id, qty, 0.0)?.1;
-        }
+        let draws: Vec<StockDraw> =
+            rows.into_iter().map(|(item_id, quantity)| StockDraw { item_id, quantity, picks: Vec::new() }).collect();
+        let components_cost: f64 = self.plan_stock_draws(&mut *tx, &draws)?.iter().map(|d| d.view.draw_cost).sum();
         let misc = (service_cost.unwrap_or(0.0) - components_cost).max(0.0);
         Ok(ServiceCostPreview {
             components_cost: round2(components_cost),

@@ -1,6 +1,7 @@
 use crate::core::constants::EPS;
-use crate::core::entities::{PurchaseItem, SaleStockAllocation, StockOutflowAllocation};
+use crate::core::entities::PurchaseItem;
 use crate::core::error::AppError;
+use crate::core::lot_draw::{plan_lot_draws, DrawRequest};
 use crate::core::value_objects::OutflowSourceType;
 use crate::data::contracts::unit_of_work::TransactionContext;
 use crate::services::contracts::inventory_allocation_strategy::{
@@ -53,28 +54,19 @@ impl FifoStrategy {
         AppError::InsufficientStockError { item_id, item_name, required, available }
     }
 
-    /// Shared validated walk: returns `(lot, take)` pairs covering `qty`, mutating nothing.
+    /// Shared validated walk: returns `(lot id, take)` pairs covering `qty`, mutating nothing.
     fn plan_depletion(
         uow: &mut dyn TransactionContext,
         item_id: i64,
         qty: f64,
-    ) -> Result<Vec<(PurchaseItem, f64)>, AppError> {
+    ) -> Result<Vec<(i64, f64)>, AppError> {
         require_positive("quantity", qty)?;
         let (lots, total) = Self::active_lots_oldest_first(uow, item_id)?;
         if total + EPS < qty {
             return Err(Self::insufficient(uow, item_id, qty, total));
         }
-        let mut needed = qty;
-        let mut plan = Vec::new();
-        for lot in lots {
-            if needed <= EPS {
-                break;
-            }
-            let take = lot.remaining_quantity.min(needed);
-            needed -= take;
-            plan.push((lot, take));
-        }
-        Ok(plan)
+        let open: Vec<(i64, f64)> = lots.iter().map(|l| (l.id, l.remaining_quantity)).collect();
+        Ok(plan_lot_draws(&open, &[DrawRequest { quantity: qty, picks: &[] }]).remove(0).takes)
     }
 }
 
@@ -110,25 +102,8 @@ impl InventoryAllocationStrategy for FifoStrategy {
         item_id: i64,
         required_base_qty: f64,
     ) -> Result<DepletionResult, AppError> {
-        let plan = Self::plan_depletion(uow, item_id, required_base_qty)?;
-        let mut total_cogs = 0.0;
-        let mut allocations = Vec::new();
-        for (lot, take) in plan {
-            uow.purchases()
-                .update_remaining_quantity(lot.id, lot.remaining_quantity - take)?;
-            let mut alloc = SaleStockAllocation {
-                id: 0,
-                sale_item_id,
-                purchase_item_id: lot.id,
-                quantity_depleted: take,
-                returned_quantity: 0.0,
-                unit_cost: lot.unit_cost,
-            };
-            alloc.id = uow.allocations().create_allocation(&alloc)?;
-            total_cogs += take * lot.unit_cost;
-            allocations.push(alloc);
-        }
-        Ok(DepletionResult { total_cogs, allocations })
+        let takes = Self::plan_depletion(uow, item_id, required_base_qty)?;
+        self.post_sale_takes(uow, sale_item_id, &takes)
     }
 
     fn reverse_sale_allocations(
@@ -192,24 +167,7 @@ impl InventoryAllocationStrategy for FifoStrategy {
     ) -> Result<OutflowDepletionResult, AppError> {
         // DD-86: a vendor return always names its lot; FIFO is for ADJUSTMENT and REPLACEMENT.
         debug_assert!(source_type != OutflowSourceType::VendorReturn, "vendor returns never draw FIFO");
-        let plan = Self::plan_depletion(uow, item_id, quantity)?;
-        let mut total_cost = 0.0;
-        let mut allocations = Vec::new();
-        for (lot, take) in plan {
-            uow.purchases()
-                .update_remaining_quantity(lot.id, lot.remaining_quantity - take)?;
-            let mut alloc = StockOutflowAllocation {
-                id: 0,
-                source_type,
-                source_id,
-                purchase_item_id: lot.id,
-                quantity_depleted: take,
-                unit_cost: lot.unit_cost,
-            };
-            alloc.id = uow.outflow_allocations().create_allocation(&alloc)?;
-            total_cost += take * lot.unit_cost;
-            allocations.push(alloc);
-        }
-        Ok(OutflowDepletionResult { total_cost, allocations })
+        let takes = Self::plan_depletion(uow, item_id, quantity)?;
+        self.post_outflow_takes(uow, source_type, source_id, &takes)
     }
 }
