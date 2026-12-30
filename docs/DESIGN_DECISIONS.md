@@ -601,6 +601,7 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
   - In the `TextInput` number fields of the forms, a lone `-` or `.` is refused by the form checks, never saved as empty or 0. A `NumberBox` reads it as blank.
   - A guard test (`components/numberBoxes.test.tsx`) forbids raw `<input type="number">` elements.
   - Arrow keys, the mouse wheel and spinner buttons no longer change values.
-  - Still true: a `NumericInput` left empty, or with a lone `.`, becomes 0, or its minimum on leaving the box.
+  - Still true: a `NumericInput` left empty, or with a lone `.`, becomes 0, or its minimum on leaving the box. The exception is a box given `onBlank`: it reports the blank and stays blank.
+  - Set Stock (counted quantity, and unit cost while shown), Edit Opening Quantity and Edit Purchase Price use `onBlank`, because 0 is a valid value there. A blank box shows "Enter a number", nothing is previewed and nothing can be saved. A typed 0 is accepted.
   - The New Purchase quantity is no longer forced to 0.001 while typing, so `0.5` can be typed. A blank or 0 quantity is refused with a message.
 - **Locked base unit.** When the backend refuses a unit change, the stored unit is shown, the box is locked and the reason is a note, not an error.

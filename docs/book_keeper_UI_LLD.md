@@ -219,12 +219,14 @@ interface TextInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 interface NumericInputProps extends Omit<TextInputProps, 'onChange'> {
   value: number;
   onChange: (val: number) => void;
+  onBlank?: (blank: boolean) => void;  // Blank is not 0: see below
   allowDecimals?: boolean;
   min?: number;
   max?: number;
 }
 ```
 * `TextInput type="number"` renders a text box with `inputMode="decimal"`, drops `min`, `max` and `step`, and filters what is typed or pasted through `src/lib/numberText.ts` (DD-101). `NumericInput` allows `-` only when it has no `min` or a negative one.
+* Without `onBlank`, a blank or lone `.` in a `NumericInput` sends 0, and leaving the box shows the minimum or 0. With `onBlank`, it calls `onBlank(true)` instead of `onChange`, and the box stays blank. A number calls `onBlank(false)`, then `onChange`. The caller holds the blank flag, shows "Enter a number" through `error`, and clears the flag when it resets the value. Used by `SetStockDialog`, `OpeningQtyEditModal` and `LotPriceEditModal` (DD-101).
 * **`NumberBox`** (`src/components/ui/NumberBox.tsx`): an unstyled text box for a value kept as a number, with the same filter. Props: the input attributes except `type`, plus `value: number | null`, `onChange(value: number | null)`, `blankZero?` (show 0 as empty) and `allowNegative?` (default false). It holds the typed text, so `0.` and `12.` survive. Used by `QuantityInput`, the bill edit tables and paid box, the New Purchase paid amount and added charge lines.
 
 #### 3. `Select` & `Combobox`

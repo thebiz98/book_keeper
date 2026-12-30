@@ -6,6 +6,11 @@ export interface NumericInputProps
   extends Omit<TextInputProps, 'onChange' | 'value'> {
   value: number;
   onChange: (val: number) => void;
+  /**
+   * For boxes where blank must not mean 0. A blank or lone "." calls onBlank(true) instead of
+   * onChange, and the box stays blank on leaving. A number calls onBlank(false), then onChange.
+   */
+  onBlank?: (blank: boolean) => void;
   allowDecimals?: boolean;
   min?: number;
   max?: number;
@@ -17,6 +22,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
     {
       value,
       onChange,
+      onBlank,
       allowDecimals = true,
       min,
       max,
@@ -48,7 +54,8 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       setDisplayVal(raw);
 
       if (raw === '' || raw === '.' || raw === '-') {
-        onChange(0);
+        if (onBlank) onBlank(true);
+        else onChange(0);
         return;
       }
 
@@ -64,11 +71,18 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
         parsed = max;
       }
 
+      onBlank?.(false);
       onChange(parsed);
     };
 
     const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
       let parsed = allowDecimals ? parseFloat(displayVal) : parseInt(displayVal, 10);
+      if (isNaN(parsed) && onBlank) {
+        setDisplayVal('');
+        onBlank(true);
+        onBlur?.(e);
+        return;
+      }
       if (isNaN(parsed)) {
         parsed = min !== undefined ? min : 0;
       } else {
@@ -80,6 +94,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       } else {
         setDisplayVal(String(parsed));
       }
+      onBlank?.(false);
       onChange(parsed);
       onBlur?.(e);
     };
