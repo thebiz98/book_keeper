@@ -109,6 +109,16 @@ pub trait InventoryService: Send + Sync {
         draw: &PlannedStockDraw,
     ) -> Result<(), AppError>;
 
+    /// FR-63: adds what a stored sale line already holds to its lots, as if the line gave it back
+    /// and drew the same again (an edit shows a line's saved lots this way). Read-only.
+    fn add_held_lots(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        item_id: i64,
+        view: &mut LineLots,
+    ) -> Result<(), AppError>;
+
     /// The outflow twin of [`Self::post_sale_draw`]. Returns the cost of the units.
     fn post_outflow_draw(
         &self,
@@ -247,8 +257,9 @@ pub trait InventoryService: Send + Sync {
 
     /// FR-31 / DD-60 / FR-37: read-only draw of `quantity` base units after the `prior_lines` already on the
     /// bill (service lines count as their components), over the open lots in the strategy order. A SERVICE
+    /// `picks` (FR-63) are this line's lots, physical items only; a bad pick is `pick_error`, not an error.
     /// item returns per-component draws and its components/misc/line cost. Unknown item -> NotFound.
-    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine]) -> Result<LotDraw, AppError>;
+    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine], picks: &[LotPick]) -> Result<LotDraw, AppError>;
 
     /// FR-36 / DD-56: read-only cost of one service unit from the unsaved component list and Service cost.
     fn preview_service_cost(&self, payload: PreviewServiceCostPayload) -> Result<ServiceCostPreview, AppError>;
@@ -306,6 +317,16 @@ pub trait InventoryService: Send + Sync {
 }
 
 impl<T: InventoryService + ?Sized> InventoryService for std::sync::Arc<T> {
+    fn add_held_lots(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        item_id: i64,
+        view: &mut LineLots,
+    ) -> Result<(), AppError> {
+        (**self).add_held_lots(uow, sale_item_id, item_id, view)
+    }
+
     fn plan_stock_draws(
         &self,
         uow: &mut dyn TransactionContext,
@@ -473,8 +494,8 @@ impl<T: InventoryService + ?Sized> InventoryService for std::sync::Arc<T> {
         (**self).get_adjustment_undo_guard(adjustment_id)
     }
 
-    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine]) -> Result<LotDraw, AppError> {
-        (**self).preview_lot_draw(item_id, quantity, prior_lines)
+    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine], picks: &[LotPick]) -> Result<LotDraw, AppError> {
+        (**self).preview_lot_draw(item_id, quantity, prior_lines, picks)
     }
 
     fn preview_service_cost(&self, payload: PreviewServiceCostPayload) -> Result<ServiceCostPreview, AppError> {

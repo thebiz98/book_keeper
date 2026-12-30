@@ -40,6 +40,8 @@ pub struct BillFigures {
     pub line_totals: Vec<f64>,
     /// Purchases: per-base-unit cost of each line (see `BillPreview::line_cost_per_base_unit`).
     pub line_cost_per_base_unit: Vec<f64>,
+    /// Sales: the planned lots of each line (FR-63).
+    pub line_lots: Vec<crate::core::dtos::LineLots>,
     pub totals: Option<BillTotals>,
     pub applied: f64,
     pub open: f64,
@@ -83,6 +85,7 @@ pub fn bill_preview(
         applied_amount: fig.applied,
         open_amount: fig.open,
         payment,
+        line_lots: fig.line_lots,
         errors,
     })
 }

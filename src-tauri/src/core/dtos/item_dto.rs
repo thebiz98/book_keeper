@@ -337,6 +337,9 @@ pub struct LineLots {
 pub struct PriorLine {
     pub item_id: i64,
     pub quantity: f64,
+    /// FR-63: the lots that line picked; they are served before any automatic line.
+    #[serde(default)]
+    pub lot_picks: Vec<crate::core::lot_draw::LotPick>,
 }
 
 /// One component's draw inside a service line's lot draw (FR-37).
@@ -373,6 +376,9 @@ pub struct LotDraw {
     /// `components_cost + misc_cost` for a service, `draw_cost` for a physical item.
     #[serde(default)]
     pub line_cost: f64,
+    /// FR-63: why the picks cannot be used; the lots are still listed.
+    #[serde(default)]
+    pub pick_error: Option<String>,
 }
 
 /// One bill that contains an item (Item details drawer, FR-23). Each bill appears once per item.

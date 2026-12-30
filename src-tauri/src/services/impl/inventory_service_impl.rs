@@ -11,7 +11,7 @@ use crate::core::entities::{
     Item, PurchaseItem, PurchaseTransaction, ReturnTransaction, StockAdjustment, StockOutflowAllocation,
 };
 use crate::core::error::AppError;
-use crate::core::lot_draw::{plan_lot_draws, DrawRequest, PickProblem};
+use crate::core::lot_draw::{plan_lot_draws, DrawRequest, LotPick, PickProblem};
 use crate::core::value_objects::{
     AdjustmentReason, ItemType, LotSource, OutflowSourceType, PaymentStatus, ReturnLineType, ReturnType,
     SettlementType, StockCondition,
@@ -987,6 +987,41 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
         uow.items().apply_stock_delta(draw.item_id, -moved)
     }
 
+    fn add_held_lots(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        item_id: i64,
+        view: &mut LineLots,
+    ) -> Result<(), AppError> {
+        let info = uow.purchases().list_lots_for_item(item_id)?;
+        for a in uow.allocations().find_by_sale_item_id(sale_item_id)? {
+            let held = a.quantity_depleted - a.returned_quantity;
+            let Some(meta) = info.iter().find(|l| l.purchase_item_id == a.purchase_item_id) else { continue };
+            view.draw_cost += held * a.unit_cost;
+            if let Some(l) = view.lots.iter_mut().find(|l| l.purchase_item_id == a.purchase_item_id) {
+                l.draw_quantity += held;
+                l.free_quantity += held;
+                l.remaining_quantity += held;
+                continue;
+            }
+            // Used up by this line: not an open lot, but the line may keep it.
+            view.lots.push(LotDrawLot {
+                purchase_item_id: a.purchase_item_id,
+                transaction_code: meta.transaction_code.clone(),
+                source: meta.source,
+                unit_cost: a.unit_cost,
+                remaining_quantity: held,
+                draw_quantity: held,
+                free_quantity: held,
+                transaction_date: meta.transaction_date.clone(),
+                pick_order: None,
+            });
+            view.lots.sort_by_key(|l| info.iter().position(|i| i.purchase_item_id == l.purchase_item_id));
+        }
+        Ok(())
+    }
+
     fn post_outflow_draw(
         &self,
         uow: &mut dyn TransactionContext,
@@ -1324,7 +1359,7 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
         result
     }
 
-    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine]) -> Result<LotDraw, AppError> {
+    fn preview_lot_draw(&self, item_id: i64, quantity: f64, prior_lines: &[PriorLine], picks: &[LotPick]) -> Result<LotDraw, AppError> {
         if !quantity.is_finite() || quantity < 0.0 {
             return Err(validation("quantity", format!("must be a finite number >= 0 (got {quantity})")));
         }
@@ -1346,13 +1381,13 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
                     draws.push(StockDraw { item_id: c.component_item_id, quantity: p.quantity * c.quantity_per_unit, picks: Vec::new() });
                 }
             } else {
-                draws.push(StockDraw { item_id: pi.id, quantity: p.quantity, picks: Vec::new() });
+                draws.push(StockDraw { item_id: pi.id, quantity: p.quantity, picks: p.lot_picks.clone() });
             }
         }
         let prior_count = draws.len();
 
         if item.item_type == ItemType::Physical {
-            draws.push(StockDraw { item_id, quantity, picks: Vec::new() });
+            draws.push(StockDraw { item_id, quantity, picks: picks.to_vec() });
             let d = self.plan_stock_draws(&mut *tx, &draws)?.remove(prior_count);
             return Ok(LotDraw {
                 line_cost: d.view.draw_cost,
@@ -1363,6 +1398,7 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
                 components: Vec::new(),
                 components_cost: 0.0,
                 misc_cost: 0.0,
+                pick_error: d.view.pick_error,
             });
         }
 
@@ -1403,6 +1439,7 @@ impl<S: InventoryAllocationStrategy, U: UnitOfWork> InventoryService for Invento
             components_cost,
             misc_cost: misc,
             line_cost: components_cost + misc,
+            pick_error: None,
         })
     }
 
