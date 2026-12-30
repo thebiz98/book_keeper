@@ -14,6 +14,9 @@ import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { useCartStore } from '@/store/useCartStore';
 import { formatDateTime } from '@/lib/dates';
+import { validationField } from '@/components/domain/formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
+import { phoneCannotRecover, phoneProblem, taxIdProblem } from '@/lib/contactRules';
 
 type Notice = { kind: 'success' | 'error'; text: string } | null;
 
@@ -44,6 +47,15 @@ const formatSize = (bytes: number): string =>
 
 const RESET_PHRASE: Record<ResetScope, string> = { Transactions: 'RESET', All: 'DELETE ALL' };
 
+type ProfileField = 'shopName' | 'phone' | 'taxId' | 'openingCash';
+
+/** Backend `ValidationError` field name => the field that shows it. */
+const BACKEND_FIELDS: Record<string, ProfileField> = {
+  phone: 'phone',
+  tax_id: 'taxId',
+  opening_cash: 'openingCash',
+};
+
 export const SettingsPage: React.FC = () => {
   const setShopProfile = useAppStore((s) => s.setShopProfile);
   const setDbConnected = useAppStore((s) => s.setDbConnected);
@@ -58,6 +70,26 @@ export const SettingsPage: React.FC = () => {
   const [openingCash, setOpeningCash] = useState('0');
   const [isSaving, setIsSaving] = useState(false);
   const [profileNotice, setProfileNotice] = useState<Notice>(null);
+  // The saved phone / tax ID: unchanged ones are not re-checked.
+  const [saved, setSaved] = useState({ phone: '', taxId: '' });
+  const cash = Number(openingCash);
+  const fields = useFieldErrors<ProfileField>(
+    {
+      shopName: shopName.trim() ? null : 'Shop name is required',
+      phone: phoneProblem(phone, saved.phone),
+      taxId: taxIdProblem(taxId, saved.taxId),
+      openingCash: !Number.isFinite(cash)
+        ? 'Opening cash must be a number'
+        : cash < 0
+          ? 'Opening cash cannot be negative'
+          : null,
+    },
+    { immediate: phoneCannotRecover(phone) ? ['phone'] : [] }
+  );
+  const editProfile = (field?: ProfileField) => {
+    fields.changed(field);
+    setProfileNotice((n) => (n?.kind === 'success' ? null : n));
+  };
 
   const [config, setConfig] = useState<AppConfigView | null>(null);
   const [isBackingUp, setIsBackingUp] = useState(false);
@@ -111,13 +143,14 @@ export const SettingsPage: React.FC = () => {
         setAddress(s.address ?? '');
         setTaxId(s.taxId ?? '');
         setOpeningCash(String(s.openingCash ?? 0));
+        setSaved({ phone: s.phone ?? '', taxId: s.taxId ?? '' });
       })
       .catch((err) => setProfileNotice({ kind: 'error', text: `Failed to load settings: ${errorMessage(err)}` }));
   }, []);
 
   const handleSave = async () => {
-    if (!shopName.trim()) {
-      setProfileNotice({ kind: 'error', text: 'Shop name is required' });
+    if (!fields.submit()) {
+      setProfileNotice(null);
       return;
     }
     setIsSaving(true);
@@ -132,6 +165,7 @@ export const SettingsPage: React.FC = () => {
         openingCash: openingCash.trim() === '' ? 0 : Number(openingCash),
       });
       void useAppStore.getState().refreshMetrics();
+      setSaved({ phone: phone.trim(), taxId: taxId.trim() });
       setShopProfile({
         shopName: shopName.trim(),
         phone: phone.trim(),
@@ -140,7 +174,9 @@ export const SettingsPage: React.FC = () => {
       });
       setProfileNotice({ kind: 'success', text: 'Shop profile saved' });
     } catch (err) {
-      setProfileNotice({ kind: 'error', text: errorMessage(err) });
+      const field = BACKEND_FIELDS[validationField(err) ?? ''];
+      if (field) fields.setServerError(field, errorMessage(err));
+      else fields.setFormError(errorMessage(err));
     } finally {
       setIsSaving(false);
     }
@@ -289,43 +325,86 @@ export const SettingsPage: React.FC = () => {
         <CardHeader>
           <CardTitle>Shop Profile</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-xs text-slate-500">Printed at the top of bills</p>
-          <TextInput label="Shop Name" value={shopName} onChange={(e) => setShopName(e.target.value)} />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <TextInput label="Phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <TextInput label="Tax / GST ID" value={taxId} onChange={(e) => setTaxId(e.target.value)} />
-          </div>
-          <TextInput label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-3 flex flex-col gap-1">
-            <div className="max-w-xs">
+        <CardContent>
+          <div ref={fields.formRef} className="flex flex-col gap-3">
+            <p className="text-xs text-slate-500">Printed at the top of bills</p>
+            <TextInput
+              label="Shop Name"
+              value={shopName}
+              onChange={(e) => {
+                editProfile('shopName');
+                setShopName(e.target.value);
+              }}
+              onBlur={fields.onBlur('shopName')}
+              error={fields.error('shopName')}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <TextInput
-                label="Opening cash (₹)"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                step="0.01"
-                data-testid="opening-cash"
-                aria-describedby="opening-cash-help"
-                className="tabular-nums text-right"
-                value={openingCash}
-                onChange={(e) => setOpeningCash(e.target.value)}
+                label="Phone"
+                value={phone}
+                onChange={(e) => {
+                  editProfile('phone');
+                  setPhone(e.target.value);
+                }}
+                onBlur={fields.onBlur('phone')}
+                error={fields.error('phone')}
+              />
+              <TextInput
+                label="Tax / GST ID"
+                value={taxId}
+                onChange={(e) => {
+                  editProfile('taxId');
+                  setTaxId(e.target.value.toUpperCase());
+                }}
+                onBlur={fields.onBlur('taxId')}
+                error={fields.error('taxId')}
               />
             </div>
-            <p id="opening-cash-help" className="text-xs text-slate-500">
-              Cash already in the drawer when you started using Book Keeper
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              variant="primary"
-              isLoading={isSaving}
-              leftIcon={<Save className="h-4 w-4" />}
-              onClick={handleSave}
-            >
-              Save Profile
-            </Button>
-            <NoticeLine notice={profileNotice} />
+            <TextInput
+              label="Address"
+              value={address}
+              onChange={(e) => {
+                editProfile();
+                setAddress(e.target.value);
+              }}
+            />
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 flex flex-col gap-1">
+              <div className="max-w-xs">
+                <TextInput
+                  label="Opening cash (₹)"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  data-testid="opening-cash"
+                  aria-describedby="opening-cash-help"
+                  className="tabular-nums text-right"
+                  value={openingCash}
+                  onChange={(e) => {
+                    editProfile('openingCash');
+                    setOpeningCash(e.target.value);
+                  }}
+                  onBlur={fields.onBlur('openingCash')}
+                  error={fields.error('openingCash')}
+                />
+              </div>
+              <p id="opening-cash-help" className="text-xs text-slate-500">
+                Cash already in the drawer when you started using Book Keeper
+              </p>
+            </div>
+            <div className="flex items-center gap-3" data-form-actions>
+              <Button
+                variant="primary"
+                isLoading={isSaving}
+                leftIcon={<Save className="h-4 w-4" />}
+                onClick={handleSave}
+              >
+                Save Profile
+              </Button>
+              <NoticeLine
+                notice={fields.formError ? { kind: 'error', text: fields.formError } : profileNotice}
+              />
+            </div>
           </div>
         </CardContent>
       </Card>

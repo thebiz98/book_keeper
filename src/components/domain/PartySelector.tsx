@@ -7,6 +7,10 @@ import type { Party, PartyListRow, PartyType } from '@/types';
 import { useEscapeLayer, useHotkey, type HotkeyScope } from '@/hooks/useHotkeys';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { FormActions } from '../ui/FormActions';
+import { TextInput } from '../ui/TextInput';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
+import { phoneCannotRecover, phoneProblem } from '@/lib/contactRules';
+import { validationField } from './formUtils';
 
 export interface PartySelectorProps {
   partyType: PartyType;
@@ -25,6 +29,8 @@ export interface PartySelectorProps {
 }
 
 type Mode = 'closed' | 'list' | 'create';
+
+const CREATE_INPUT = 'text-xs px-2 py-1.5';
 
 export const PartySelector: React.FC<PartySelectorProps> = ({
   partyType,
@@ -50,7 +56,13 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
   const [highlighted, setHighlighted] = useState(0);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
-  const [createError, setCreateError] = useState<string | null>(null);
+  const fields = useFieldErrors<'name' | 'phone'>(
+    {
+      name: newName.trim() ? null : 'Name is required',
+      phone: phoneProblem(newPhone),
+    },
+    { immediate: phoneCannotRecover(newPhone) ? ['phone'] : [] }
+  );
   const [isCreating, setIsCreating] = useState(false);
 
   const listId = useId();
@@ -92,7 +104,7 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
   const close = (refocus = true) => {
     setMode('closed');
     live.reset();
-    setCreateError(null);
+    fields.reset();
     if (refocus) triggerRef.current?.focus();
   };
 
@@ -111,7 +123,7 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
     setMode('create');
     setNewName(search.trim());
     setNewPhone('');
-    setCreateError(null);
+    fields.reset();
     setTimeout(() => nameRef.current?.focus(), 0);
   };
 
@@ -195,15 +207,10 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
   };
 
   const submitCreate = async () => {
+    if (creatingRef.current || !fields.submit()) return;
     const name = newName.trim();
-    if (!name) {
-      setCreateError('Name is required');
-      return;
-    }
-    if (creatingRef.current) return;
     creatingRef.current = true;
     setIsCreating(true);
-    setCreateError(null);
     try {
       const id = await api.createParty({
         name,
@@ -230,7 +237,9 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
       onCreated?.(created);
       close();
     } catch (err) {
-      setCreateError(errorMessage(err));
+      const field = validationField(err);
+      if (field === 'name' || field === 'phone') fields.setServerError(field, errorMessage(err));
+      else fields.setFormError(errorMessage(err));
     } finally {
       creatingRef.current = false;
       setIsCreating(false);
@@ -375,6 +384,7 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
 
       {mode === 'create' && (
         <div
+          ref={fields.formRef}
           role="group"
           aria-label={`Create new ${noun}`}
           className="absolute z-50 mt-1 w-full rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-3 flex flex-col gap-2"
@@ -382,31 +392,41 @@ export const PartySelector: React.FC<PartySelectorProps> = ({
           <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
             New {noun}
           </span>
-          <input
+          <TextInput
             ref={nameRef}
             type="text"
             aria-label={`New ${noun} name`}
             placeholder="Name"
             value={newName}
-            onChange={(e) => setNewName(e.target.value)}
+            onChange={(e) => {
+              fields.changed('name');
+              setNewName(e.target.value);
+            }}
+            onBlur={fields.onBlur('name')}
+            error={fields.error('name')}
             onKeyDown={onCreateKeyDown}
             disabled={isCreating}
-            className="w-full text-xs px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className={CREATE_INPUT}
           />
-          <input
+          <TextInput
             type="text"
             inputMode="tel"
             aria-label={`New ${noun} phone`}
             placeholder="Phone (optional)"
             value={newPhone}
-            onChange={(e) => setNewPhone(e.target.value)}
+            onChange={(e) => {
+              fields.changed('phone');
+              setNewPhone(e.target.value);
+            }}
+            onBlur={fields.onBlur('phone')}
+            error={fields.error('phone')}
             onKeyDown={onCreateKeyDown}
             disabled={isCreating}
-            className="w-full text-xs px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className={CREATE_INPUT}
           />
-          {createError && (
+          {fields.formError && (
             <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
-              {createError}
+              {fields.formError}
             </p>
           )}
           <FormActions

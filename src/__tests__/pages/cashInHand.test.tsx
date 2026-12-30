@@ -37,18 +37,27 @@ describe('Cash in hand (FR-33)', () => {
   });
 
   it('shows the backend message when the opening cash is rejected', async () => {
-    installApi({
+    const api = installApi({
       getShopSettings: { id: 1, shopName: 'Shop', phone: null, address: null, taxId: null, openingCash: 0 },
       getAppConfig: { testingMode: false, backupDirectory: 'C:/b', isDefaultDirectory: true, lastAutoBackupAt: null },
       updateShopSettings: vi.fn(async () => {
-        throw { type: 'ValidationError', field: 'opening_cash', message: 'Opening cash must be a number, zero or more' };
+        throw {
+          type: 'ValidationError',
+          details: { field: 'opening_cash', message: 'Opening cash must be a number, zero or more' },
+        };
       }),
     });
     render(<SettingsPage />);
-    await waitFor(() => !!document.querySelector('[data-testid="opening-cash"]'));
-    setInput(document.querySelector('[data-testid="opening-cash"]')!, '-5');
+    const field = () => document.querySelector('[data-testid="opening-cash"]') as HTMLInputElement;
+    await waitFor(() => field()?.value === '0');
+    // A negative amount is stopped on the field before any call.
+    setInput(field(), '-5');
     await click(buttonByText('Save Profile'));
     await flush();
-    expect(bodyText()).toContain('Opening cash must be a number');
+    expect(api.updateShopSettings).not.toHaveBeenCalled();
+    setInput(field(), '5');
+    await click(buttonByText('Save Profile'));
+    await flush();
+    expect(bodyText()).toContain('Opening cash must be a number, zero or more');
   });
 });
