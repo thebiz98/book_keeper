@@ -26,11 +26,12 @@
 | `schema_test` | Migration runner, CHECK/enum rules, frozen upgrade fixtures under `tests/fixtures/schema/` (v1, v2, ...), pre-migration backup |
 | `item_service_test` | Item/bundle master data, MRP, item type (TC-TYP-01..04) |
 | `sqlite_smoke_test` | `build_sqlite_app_state` bootstrap end to end |
+| `share_test` | Save / share (FR-61): safe file names, numbering and overwrite rule, share folder rules and cleanup, last-page crop; the native print and share calls are not covered |
 
 Shared fixtures live in `tests/common/fixtures.rs`. Low-level strategy and repository tests use `seed_sale_line` / `ensure_item` / `ensure_purchase` / `ensure_lot` / `seed_adjustment` to create the parent rows that foreign keys require.
 
 ## Frontend suites (`src/__tests__/`, Vitest + happy-dom)
-Stores (cart, app, theme), components (RapidBillingRow, SaleSummaryModal, StockStatusBadge, CurrencyDisplay, Table sticky header and scroll modes incl. the DataTable single-scroll-container regression in `components/Table.test.tsx`), the API mock client, and the case conversion at the IPC boundary. New suites: `components/FormActions.test.tsx` (Save/Cancel primitive and `enterToSubmit`), `pages/parties.test.tsx` (Add Party dialog: Enter, Save, Cancel, in-dialog errors); `PartySelector` and `BundleCreationModal` suites also cover the FR-22 buttons and Enter rules. The environment is configured in `vite.config.ts` (`test.environment = happy-dom`, `setupFiles`).
+Stores (cart, app, theme), components (RapidBillingRow, SaleSummaryModal, StockStatusBadge, CurrencyDisplay, Table sticky header and scroll modes incl. the DataTable single-scroll-container regression in `components/Table.test.tsx`), the API mock client, and the case conversion at the IPC boundary. New suites: `components/FormActions.test.tsx` (Save/Cancel primitive and `enterToSubmit`), `pages/parties.test.tsx` (Add Party dialog: Enter, Save, Cancel, in-dialog errors); `PartySelector` and `BundleCreationModal` suites also cover the FR-22 buttons and Enter rules. `share/` covers FR-61 (documents, `sharePdf.ts`, share dialogs, item and ledger selection, Dashboard handoff). The environment is configured in `vite.config.ts` (`test.environment = happy-dom`, `setupFiles`).
 
 ## Gate
 `bash run_e2e_tests.sh` runs, in order: `cargo test`, `cargo clippy -- -D warnings` (lib), `tsc --noEmit`, `vitest run`, `vite build`. Run it once per milestone. While iterating, run only the affected `cargo test --test <suite>` or vitest file.

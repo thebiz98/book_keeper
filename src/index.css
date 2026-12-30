@@ -286,6 +286,95 @@ body {
   padding-top: 0.8mm;
 }
 
+/*
+ * Stock list and party statement (saved / shared as PDF or image): the bill's shop band and ruled
+ * table, flowing over as many A4 pages as needed. Every row is ruled underneath, so the table is
+ * closed at its end and at each page break. Widths are for the 190mm content width.
+ */
+#print-root .print-sheet {
+  page: share-doc;
+  padding-top: 1mm;
+}
+/* Room for Devanagari marks above the headline, which letter spacing would also break apart. */
+#print-root .print-sheet .print-shop h1 {
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+#print-root .print-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border: 0.8pt solid #000;
+  font-variant-numeric: tabular-nums;
+}
+#print-root .print-grid[data-dense] {
+  font-size: 8.5pt;
+}
+#print-root .print-grid thead {
+  display: table-header-group;
+}
+#print-root .print-grid tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+#print-root .print-grid th,
+#print-root .print-grid td {
+  padding: 0.9mm 1.5mm;
+  border: 0.5pt solid #000;
+  overflow-wrap: anywhere;
+}
+#print-root .print-grid th {
+  text-align: left;
+  vertical-align: bottom;
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom-width: 0.8pt;
+  overflow-wrap: normal;
+}
+#print-root .print-grid td {
+  vertical-align: top;
+}
+#print-root .print-grid .print-col-num {
+  width: 9mm;
+}
+#print-root .print-grid .print-col-qty {
+  width: 21mm;
+}
+#print-root .print-col-price,
+#print-root .print-col-mrp {
+  width: 22mm;
+}
+#print-root .print-col-category {
+  width: 24mm;
+}
+#print-root .print-col-status {
+  width: 18mm;
+}
+#print-root .print-col-level {
+  width: 21mm;
+}
+#print-root .print-col-required {
+  width: 18mm;
+}
+#print-root .print-col-date {
+  width: 22mm;
+}
+#print-root .print-col-ref {
+  width: 30mm;
+}
+#print-root .print-col-money {
+  width: 31mm;
+}
+#print-root .print-grid .print-closing td {
+  border-top: 1.2pt solid #000;
+  font-size: 11pt;
+  font-weight: 700;
+  padding-top: 1.4mm;
+  padding-bottom: 1.4mm;
+}
+
 @media print {
   @page {
     size: A4;
@@ -294,6 +383,13 @@ body {
   @page bill-multi {
     @bottom-right {
       content: 'Page ' counter(page) ' of ' counter(pages);
+      font-size: 8pt;
+    }
+  }
+  @page share-doc {
+    @bottom-right {
+      content: 'Page ' counter(page) ' of ' counter(pages);
+      font-family: 'Segoe UI', Arial, sans-serif;
       font-size: 8pt;
     }
   }

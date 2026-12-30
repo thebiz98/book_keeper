@@ -10,6 +10,7 @@ import { useAppStore } from '@/store/useAppStore';
  * Known params:
  *  - `returnBill` = "SALE:<saleId>" | "PURCHASE:<purchaseId>"  -> Returns & Adjustments page
  *  - `inwardItem` = "<itemId>"                                  -> New Purchase page (TODO(F6-integrate): (b) must read it)
+ *  - `shareLowStock` = "1"                                      -> Inventory page: low stock filter on, select mode
  */
 export function navigateWithParam(route: string, key: string, value: string): void {
   try {

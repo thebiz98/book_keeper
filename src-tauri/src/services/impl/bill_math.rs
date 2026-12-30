@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn input_validation() {
         let ok = BillChargeInput { charge_type_id: 1, amount: 5.0 };
-        assert!(validate_charge_inputs(&[ok.clone()]).is_ok());
+        assert!(validate_charge_inputs(std::slice::from_ref(&ok)).is_ok());
         for bad in [0.0, -1.0, f64::NAN, 0.004] {
             assert!(validate_charge_inputs(&[BillChargeInput { charge_type_id: 1, amount: bad }]).is_err());
         }

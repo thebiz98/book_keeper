@@ -38,7 +38,7 @@ export function ratePerPack(total: number, packLabel: string | null, packQuantit
 }
 
 /** A quantity with up to 3 decimals and no trailing zeros. */
-const fmtQty = (n: number): string => String(Math.round(n * 1000) / 1000);
+export const fmtQty = (n: number): string => String(Math.round(n * 1000) / 1000);
 
 /** "Box of 12 (12 pcs)": the bundle name and the base units one bundle holds (backend values, DD-56). */
 export function bundleText(
@@ -95,10 +95,10 @@ function toLines(kind: TransactionType, detail: SaleDetailView | PurchaseDetailV
   );
 }
 
-const clean = (s: string | null | undefined): string => (s ?? '').trim();
+export const clean = (s: string | null | undefined): string => (s ?? '').trim();
 
 /** `2026-11-20` -> `20-11-2026` (display only). */
-const displayDate = (iso: string): string => {
+export const displayDate = (iso: string): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : iso;
 };

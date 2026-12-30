@@ -855,3 +855,12 @@ All rules stay in the backend (DD-56): the UI renders preview and guard fields a
 * `DATE_ORDER` errors land on the date field of the return, settle, bill edit and party forms (the backend `field`).
 * Rules moved to the backend: `itemForm` and `BundleCreationModal` show the backend's validation errors (no stricter local checks); `openBills.ts` no longer sorts (backend order); dues totals render backend sums; `NewPurchasePage` shows `costPerBaseUnit` from `preview_purchase`; `money.ts` `round2` matches Rust (shared vectors test).
 * **Tests (Vitest).** `DATE_ORDER` on the date field; `money.test.ts` vectors.
+
+## Save or share as PDF / image (FR-61, DD-100, `feat/share-pdf`)
+* **Documents** (`src/components/print/`): `ItemListDocument` and `LedgerDocument` with a common `ShopBand`, styled by `.print-sheet` / `.print-grid` in `src/index.css` (page numbers, repeated table header). `printHost` owns `#print-root` for these and `usePrintBill`; it is held while a file is being written.
+* **`src/api/sharePdf.ts`:** `exportToFile` (save dialog, then `export_document`; `ExportConflictError` for the Replace retry), `exportAndShare` (share folder, then `share_files`), `exportFileName`. One export at a time. Browser mode calls `window.print()`.
+* **`useRowSelection`:** select mode and an id → row map, so a selection survives paging, search and filters.
+* **Dialogs:** `SharePdfDialog` (format PDF / Image, Save, Share, Show in folder, Replace confirm). `ItemSharePdfDialog` wraps it with the optional columns and "Add required quantity" (on by default under the low stock filter; services get none).
+* **Inventory:** **Select** shows checkboxes and a selection bar (Select all N matching, Clear, Cancel, Done); row actions, Import and New item are disabled; Enter / Space toggle a row.
+* **Dashboard → Inventory:** the low stock card's **Share** sends the one-shot nav param `shareLowStock` (low stock filter on, select mode).
+* **`PartyLedgerDrawer`:** **Select** adds checkboxes and a footer bar; settlement edit / delete are disabled. Entries have no id, so they are selected by position; the selection is dropped when the ledger reloads, the party changes or the drawer closes.

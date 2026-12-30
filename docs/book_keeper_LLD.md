@@ -2934,3 +2934,18 @@ items.set_active(id, false, now); FTS remove after commit
 | DD-97 | open bills of a party with mixed dates; purchase of 4 Box (x25) at 100 | `get_party_open_bills` oldest first; preview cost per base unit 4, lot `entry_price` 100 |
 
 *(As built, tests: `tests/mechanical_guards_test.rs` (S9, L4, L5, L6, L7, open bills, per-unit figures), `tests/record_import_test.rs::l2_...`, `stock_rules` unit test, `src/__tests__/lib/money.test.ts` with `tests/fixtures/round2_vectors.json`, Vitest changes in `InventoryPage`, `BundleCreationModal`, `itemQuickCreate`, `dues`, `duesBatch`, `lotPrice`, `NewPurchasePage`, `returns` (Restore).)*
+
+## 38. Save or Share as PDF / Image (FR-61, DD-100, no schema, `feat/share-pdf`)
+
+Code: `api/share_controller.rs` (Windows calls), `services/impl/share_export.rs` (names, paths, share folder, crop), `core/dtos/share_dto.rs` (`ExportFormat`). No database access.
+
+| Command | Arguments | Result |
+|---|---|---|
+| `export_document` | `format` (`PDF` / `PNG`), `dest` (path or null), `file_name` (used when `dest` is null), `overwrite` | paths written: one PDF, or one PNG per page |
+| `share_files` | `paths`, `title` (empty = "Book Keeper") | opens the Windows share window |
+
+* **Export.** The current page is printed with `PrintToPdf` (A4 portrait, margins 8 mm top / bottom, 10 mm sides, 60 s timeout). PNG renders that temporary PDF with `Windows.Data.Pdf` and deletes it.
+* **Names.** With `dest`, the extension follows the format. Without it, `file_name` is made safe for Windows and written to `%TEMP%\book_keeper_share` (old files removed first). Several pages: `<stem>-1.png`, `<stem>-2.png`, ...
+* **Writes** go to temporary names and are then renamed into place.
+* **Errors.** `ValidationError` on `dest` (folder missing or no name), on `overwrite` ("These files already exist: ..."; the path in `dest` itself is not counted), on `paths` ("Nothing to share", "Only files prepared for sharing can be shared"). `IoError` for print, image, save ("<name> is open in another program. ...") and share window failures. `OperationNotAllowed` on non-Windows.
+* **Tests.** `tests/share_test.rs` covers `share_export`; the native print, image and share calls have no automated test.

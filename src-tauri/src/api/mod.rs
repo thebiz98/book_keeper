@@ -12,6 +12,7 @@ pub mod report_controller;
 pub mod return_controller;
 pub mod sale_controller;
 pub mod settings_controller;
+pub mod share_controller;
 
 use crate::core::error::AppError;
 

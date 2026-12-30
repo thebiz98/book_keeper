@@ -79,7 +79,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 * **FR-11: Data Portability & Local Backup** *(v1 scope)*
   * Import items with opening stock from CSV / Excel (`.xlsx`): a dry-run validation report (row-level errors, duplicates) precedes execution with a conflict strategy (`SKIP`, `OVERWRITE`, `ADD_STOCK`); opening stock creates `OPENING`-source lots at the row's purchase cost. All-or-nothing.
   * One-click local database backup to a user-selected folder or external USB drive, plus a database integrity check.
-  * *Deferred to v2:* all exports, parties import, opening dues, VedBill migration. *(Restore from backup moved into scope in v1.9, FR-60.)*
+  * *Deferred to v2:* data exports, parties import, opening dues, VedBill migration. *(Restore from backup moved into scope in v1.9, FR-60. PDF / image of a stock list or party statement is in scope, FR-61.)*
 * **FR-12: Future Invoicing Foundation**
   * *(v1.2, 2026-11-23)* Printing is now in scope: see FR-27.
   * Transactions are stored with unique sequential transaction codes, customer/vendor relationships, line-item breakdowns, and shop profile headers, allowing instant printable bill generation without schema changes.
@@ -114,7 +114,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
     * Payment Status (`PAID` default, `PARTIAL`, `UNPAID`; the latter two require a customer)
     * Cash Received (auto-focused) & live Change to Return
   * Pressing `Enter` in the Payment dialog commits the sale (`paid_amount` = cash received for PAID/PARTIAL, 0 for UNPAID) and shows the result (bill code, balance due, change). Pressing `Enter` again resets the screen to a fresh, blank bill. `Escape` in the Payment dialog returns to the cart without saving.
-  * *Note*: This is strictly an on-screen dialog; physical receipt printing and PDF/image export are deferred to future versions.
+  * *Note*: This is strictly an on-screen dialog; physical receipt printing and PDF/image export of the bill are deferred to future versions.
   * *(v1.2)* The result screen offers **Print bill (P)** (FR-27). Receipt/thermal printing stays out of scope.
 * **FR-16: Optional Maximum Retail Price (MRP)**
   * The system supports recording an optional Maximum Retail Price (MRP in ₹) on items and bundles. This serves as a printed reference price distinct from the shop's actual selling price (`default_sale_price`), allowing price-to-MRP comparisons.
@@ -397,6 +397,12 @@ The system runs locally on a Windows laptop without requiring any standalone dat
   * A backup of an older version is upgraded on start-up like any database (with the usual pre-upgrade snapshot).
   * **Use case.** *Actor:* owner. *Trigger:* wrong data after a bad import. *Steps:* Settings → Restore from backup → pick yesterday's auto backup → check the counts → Restore → confirm. *Outcome:* the app reopens with yesterday's data; "Before restore" holds the data from just before, so the restore can be undone the same way.
   * **Errors.** `DATE_ORDER` as above; `STOCK_INVARIANT` "Stock records don't match for lot <code>. Nothing was changed." (an internal check, reported instead of hiding the mismatch); "Base unit can't change once the item has stock or bills."
+* **FR-61: Save or share a stock list or party statement** *(added 2026-12-25, DD-100)*
+  * **Stock list.** Inventory → Select, tick items (the selection survives paging, search and filters; "Select all N matching"), Done. Name, quantity and unit are always included; sale price, MRP, category, stock status (on by default), low stock level and a typed "Required" quantity are optional. The title is "Low stock list" when the low stock filter is on and every selected item is low. The Dashboard low stock card has a **Share** button that opens Inventory already filtered and selecting.
+  * **Party statement.** Party ledger → Select, tick entries, Done. All entries: running balance column. A selection: marked "Selected entries", current balance only.
+  * **Output.** PDF, or PNG with one image per page. **Save** to a chosen file, or **Share** through the Windows share window. Header from the Shop Profile; cost, profit and notes are never printed.
+  * **Use case.** *Actor:* owner. *Trigger:* reorder from a supplier. *Steps:* Dashboard → Share → tick items → Done → type the required quantities → Share → pick an app. *Outcome:* the supplier gets the list; no data changes.
+  * **Errors.** Numbered image files already there: confirm Replace. Target open in another program: "<name> is open in another program. Close it and try again." Saving and sharing need Windows (browser mode prints instead).
 
 ### 2.2. Non-Functional Requirements (NFR)
 
@@ -502,9 +508,13 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 63. **Entry dates in order, plus stock, rounding and guard hardening (FR-59).**
 64. **Restore from backup (FR-60).**
 
+### 3.1h. In Scope — share and save additions (2026-12-25)
+65. **Save or share a stock list or party statement as PDF or image (FR-61).**
+
 ### 3.2. Out of Scope (Deferred to v2 / Future Versions)
 1. **Physical Printing & PDF/Image Generation**: Thermal receipt printing, paper printouts, and PDF/image export of invoices or summaries are strictly out of scope for v1 (the Sale Summary Dialog is strictly an on-screen modal).
-   *(v1.2: A4 printing of sale and purchase bills via the system print dialog is in scope, FR-27. Still out: thermal receipts, logos/footers/templates, direct PDF export, printing returns.)*
+   *(v1.2: A4 printing of sale and purchase bills via the system print dialog is in scope, FR-27. Still out: thermal receipts, logos/footers/templates, direct PDF export of bills, printing returns.)*
+   *(2026-12-25: PDF / image of stock lists and party statements is in scope, FR-61.)*
 2. **Cloud Backups & Remote Synchronization**: Cloud sync (Google Drive, AWS S3, or remote API) is deferred; v1 is strictly local-first.
 3. **Item-Level Partial Payments**: Partial payments are handled strictly at the bill/transaction level; mapping partial money to individual line items is out of scope.
 4. **Complex Multi-Tier Tax Engine**: Comprehensive Indian GST slabs (CGST, SGST, IGST), HSN-based automated tax reports, and e-way bill generation.
@@ -1874,6 +1884,13 @@ interface CashFlowReport {                // all from PAYMENT_SETTLEMENT by sett
 // DATE_ORDER on create/update/preview of customer & vendor returns, settlements (single, batch, edit), sale / purchase edit,
 //   party opening-balance edit
 // update_item: base_unit change with stock or bills -> ValidationError
+```
+#### 14. Share and save (FR-61, DD-100; details in LLD §38)
+
+```typescript
+// export_document { format: 'PDF' | 'PNG', dest: string | null, file_name: string, overwrite: boolean } -> string[]
+//   // writes the current #print-root view; dest = path from the save dialog, null = share folder
+// share_files { paths: string[], title: string } -> void   // Windows share window; share folder files only
 ```
 
 ### 9.4. Atomic Transaction & Concurrency Controls

@@ -22,6 +22,7 @@ pub mod restore;
 pub mod report_service_impl;
 pub mod return_service_impl;
 pub mod sale_service_impl;
+pub mod share_export;
 pub mod shop_setting_service_impl;
 pub mod vedbill_import_service_impl;
 

@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { ListChecks } from 'lucide-react';
 import { api, errorMessage } from '@/api';
-import type { PartyLedgerView, PaymentSettlement } from '@/types';
+import { exportFileName } from '@/api/sharePdf';
+import { useRowSelection } from '@/hooks/useRowSelection';
+import { todayLocal } from '@/lib/dates';
+import type { PartyLedgerEntry, PartyLedgerView, PaymentSettlement } from '@/types';
+import { LedgerDocument } from '../print/LedgerDocument';
+import { loadPrintShop } from '../print/printHost';
+import { Button } from '../ui/Button';
 import { Drawer } from '../ui/Drawer';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { BillDetailDrawer, LedgerRows } from './BillDetailDrawer';
 import { SettlementEditModal } from './SettlementEditModal';
+import { SharePdfDialog } from './SharePdfDialog';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { refreshAppMetrics } from './navParams';
 
@@ -13,6 +21,12 @@ export interface PartyLedgerDrawerProps {
   /** null = closed. */
   partyId: number | null;
   onClose: () => void;
+}
+
+/** Ledger entries have no id: a row is selected by its position in one loaded ledger. */
+interface LedgerRow {
+  position: number;
+  entry: PartyLedgerEntry;
 }
 
 export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, onClose }) => {
@@ -24,6 +38,22 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
   const [deletingRow, setDeletingRow] = useState<PaymentSettlement | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [bill, setBill] = useState<{ kind: 'SALE' | 'PURCHASE'; id: number } | null>(null);
+  const selection = useRowSelection<LedgerRow>((r) => r.position);
+  /** The load the selected positions belong to. */
+  const [selectionLoad, setSelectionLoad] = useState<{ ledger: PartyLedgerView; reloadKey: number } | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+
+  const selecting =
+    selection.active &&
+    selectionLoad?.ledger === ledger &&
+    selectionLoad?.reloadKey === reloadKey &&
+    ledger?.party.id === partyId;
+  // Reset during render, not in an effect: after a reload, a party change or a close, old positions
+  // must not meet other entries even for one render.
+  if (selection.active && !selecting) {
+    selection.stop();
+    setShareOpen(false);
+  }
 
   useEffect(() => {
     if (partyId === null) return;
@@ -65,6 +95,18 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
     }
   };
 
+  const typeLabel = (e: PartyLedgerEntry) => (isOpeningEntry(e) ? 'Opening balance' : e.transactionType);
+  const rows: LedgerRow[] = ledger?.entries.map((entry, position) => ({ position, entry })) ?? [];
+  /** In ledger order, whatever order they were clicked in. */
+  const chosen = rows.filter((r) => selection.isSelected(r.position)).map((r) => r.entry);
+  const isFull = chosen.length === rows.length;
+
+  const startSelecting = () => {
+    if (!ledger) return;
+    setSelectionLoad({ ledger, reloadKey });
+    selection.start();
+  };
+
   /** A ledger row that belongs to a bill opens that bill (id found through the bills list). */
   const openBill = (code: string, type: string) => {
     if (type !== 'SALE' && type !== 'PURCHASE') return;
@@ -79,6 +121,34 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
       title={ledger ? `Ledger - ${ledger.party.name}` : 'Party ledger'}
       description="Bills, payments, credits and refunds in date order"
       width="xl"
+      footer={
+        selecting ? (
+          <div
+            data-testid="selection-bar"
+            className="w-full flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span role="status" data-testid="selected-count" className="font-semibold">
+                {selection.count} selected
+              </span>
+              <Button variant="outline" size="xs" onClick={() => selection.add(rows)}>
+                Select all
+              </Button>
+              <Button variant="ghost" size="xs" disabled={selection.count === 0} onClick={selection.clear}>
+                Clear
+              </Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={selection.stop}>
+                Cancel
+              </Button>
+              <Button size="sm" disabled={selection.count === 0} onClick={() => setShareOpen(true)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        ) : undefined
+      }
     >
       {loading && <p className="text-xs text-slate-500">Loading ledger...</p>}
       {error && (
@@ -97,7 +167,22 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
             </span>
           )}
           <div className="flex items-center justify-between p-3 rounded-md bg-slate-50 dark:bg-slate-800">
-            <span className="text-slate-500">Current balance</span>
+            <div className="flex items-center gap-3">
+              <span className="text-slate-500">Current balance</span>
+              {!selecting && ledger.entries.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  data-testid="select-entries-button"
+                  title="Pick entries to save or share as PDF or image"
+                  disabled={loading}
+                  onClick={startSelecting}
+                  leftIcon={<ListChecks className="h-3.5 w-3.5" />}
+                >
+                  Select
+                </Button>
+              )}
+            </div>
             <CurrencyDisplay
               amount={ledger.currentBalance}
               size="lg"
@@ -111,6 +196,20 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
             <Table dense scroll="page">
               <TableHeader>
                 <TableRow className="text-left text-slate-400">
+                  {selecting && (
+                    <TableHead className="w-8 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all entries"
+                        checked={isFull}
+                        ref={(el) => {
+                          if (el) el.indeterminate = chosen.length > 0 && !isFull;
+                        }}
+                        onChange={() => (isFull ? selection.clear() : selection.add(rows))}
+                        className="rounded cursor-pointer"
+                      />
+                    </TableHead>
+                  )}
                   <TableHead className="py-1">Date</TableHead>
                   <TableHead>Ref</TableHead>
                   <TableHead>Type</TableHead>
@@ -120,46 +219,87 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {ledger.entries.map((e, i) => (
-                  <TableRow
-                    key={i}
-                    onClick={() => openBill(e.transactionCode, e.transactionType)}
-                    className={e.transactionType === 'SALE' || e.transactionType === 'PURCHASE' ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800' : undefined}
-                  >
-                    <TableCell className="py-1 font-mono">{e.date}</TableCell>
-                    <TableCell className="font-mono">{e.transactionCode}</TableCell>
-                    <TableCell>
-                      {isOpeningEntry(e) ? (
-                        <span data-testid="opening-label">Opening balance</span>
-                      ) : (
-                        e.transactionType
+                {rows.map((row) => {
+                  const e = row.entry;
+                  const isBill = e.transactionType === 'SALE' || e.transactionType === 'PURCHASE';
+                  return (
+                    <TableRow
+                      key={row.position}
+                      onClick={(ev) => {
+                        if (!selecting) openBill(e.transactionCode, e.transactionType);
+                        // The checkbox toggles itself.
+                        else if (!(ev.target as HTMLElement).closest('input')) selection.toggle(row);
+                      }}
+                      className={selecting || isBill ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800' : undefined}
+                    >
+                      {selecting && (
+                        <TableCell className="text-center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${e.date} ${e.transactionCode} ${typeLabel(e)}`}
+                            checked={selection.isSelected(row.position)}
+                            onChange={() => selection.toggle(row)}
+                            className="rounded cursor-pointer"
+                          />
+                        </TableCell>
                       )}
-                    </TableCell>
-                    <TableCell className="text-right">{e.debit > 0 ? <CurrencyDisplay amount={e.debit} size="sm" /> : ''}</TableCell>
-                    <TableCell className="text-right">{e.credit > 0 ? <CurrencyDisplay amount={e.credit} size="sm" /> : ''}</TableCell>
-                    <TableCell className="text-right">
-                      <CurrencyDisplay amount={e.runningBalance} size="sm" />
-                    </TableCell>
-                  </TableRow>
-                ))}
+                      <TableCell className="py-1 font-mono">{e.date}</TableCell>
+                      <TableCell className="font-mono">{e.transactionCode}</TableCell>
+                      <TableCell>
+                        {isOpeningEntry(e) ? <span data-testid="opening-label">{typeLabel(e)}</span> : typeLabel(e)}
+                      </TableCell>
+                      <TableCell className="text-right">{e.debit > 0 ? <CurrencyDisplay amount={e.debit} size="sm" /> : ''}</TableCell>
+                      <TableCell className="text-right">{e.credit > 0 ? <CurrencyDisplay amount={e.credit} size="sm" /> : ''}</TableCell>
+                      <TableCell className="text-right">
+                        <CurrencyDisplay amount={e.runningBalance} size="sm" />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}
           {ledger.payments.some((p) => p.kind === 'SETTLEMENT') && (
             <div data-testid="party-settlements">
               <h3 className="font-semibold mb-1">Payments (edit or delete)</h3>
-              <LedgerRows
-                rows={ledger.payments.filter((p) => p.kind === 'SETTLEMENT')}
-                billCodeOf={(r) => billOf(r)?.transactionCode ?? ''}
-                onEditSettlement={setEditingRow}
-                onDeleteSettlement={(r) => {
-                  setRowError(null);
-                  setDeletingRow(r);
-                }}
-              />
+              {/* A disabled fieldset disables edit and delete while selecting. */}
+              <fieldset disabled={selecting} className="min-w-0 disabled:opacity-40">
+                <LedgerRows
+                  rows={ledger.payments.filter((p) => p.kind === 'SETTLEMENT')}
+                  billCodeOf={(r) => billOf(r)?.transactionCode ?? ''}
+                  onEditSettlement={setEditingRow}
+                  onDeleteSettlement={(r) => {
+                    setRowError(null);
+                    setDeletingRow(r);
+                  }}
+                />
+              </fieldset>
             </div>
           )}
         </div>
+      )}
+      {selecting && ledger && (
+        <SharePdfDialog
+          isOpen={shareOpen}
+          onClose={() => setShareOpen(false)}
+          title="Share ledger"
+          description={
+            isFull
+              ? `All ${rows.length} ${rows.length === 1 ? 'entry' : 'entries'}, with running balance.`
+              : `${chosen.length} of ${rows.length} entries. Shows the current balance, not the running balance.`
+          }
+          buildDocument={async () => (
+            <LedgerDocument
+              shop={await loadPrintShop()}
+              ledger={ledger}
+              entries={chosen}
+              isFull={isFull}
+              date={todayLocal()}
+            />
+          )}
+          fileName={exportFileName(`Ledger - ${ledger.party.name}`)}
+          shareTitle={`Ledger - ${ledger.party.name}`}
+        />
       )}
       <SettlementEditModal
         settlement={editingRow}

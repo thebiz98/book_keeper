@@ -35,3 +35,18 @@ tauri-plugin-opener = "2"
 encoding_rs = "0.8"
 rust_xlsxwriter = "0.103.0"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+
+# Print-to-PDF and the Windows share window; same versions Tauri already locks.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-collections = "0.3"
+windows = { version = "0.62", features = [
+    "ApplicationModel_DataTransfer",
+    "Data_Pdf",
+    "Foundation_Collections",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "UI",
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+] }

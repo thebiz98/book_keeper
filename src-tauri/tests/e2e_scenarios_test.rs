@@ -61,7 +61,7 @@ fn test_scenario_s1_morning_inward_to_evening_drawer_audit() {
         let mut tx = uow.begin_transaction().unwrap();
         let item = tx.items().find_by_id(1).unwrap().unwrap();
         assert_eq!(item.current_stock, 500.0);
-        assert_eq!(item.is_low_stock, false);
+        assert!(!item.is_low_stock);
     }
 
     // 3. Rapid Day Counter Billing: 10 sales totaling ₹4,000 (400 pcs depleted via FIFO @ ₹10)
