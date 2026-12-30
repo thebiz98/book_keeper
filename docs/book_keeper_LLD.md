@@ -2913,7 +2913,7 @@ items.set_active(id, false, now); FTS remove after commit
 * **Base unit (L6).** `update_item`: `base_unit` change when `current_stock > EPS` or any `sale_items` / `purchase_items` / `return_items` row exists → `ValidationError("base_unit", "Base unit can't change once the item has stock or bills.")`.
 * **Base unit, as built.** New `ItemRepository::has_stock_or_bills(item_id)` (any `purchase_items`, `sale_items` or `return_items` row); `update_item` refuses a unit change when it is true or `current_stock` is not 0 (`ValidationError` on `base_unit`). No separate flag: the edit drawer disables the field after that refusal and shows the stored unit.
 * **UI rule moves, as built.** No `preview_item_form` command was added: `itemForm.ts` and `BundleCreationModal` keep format and required-field checks only (a number is a number; name, unit, sale price, and cost when stock is entered), and the backend's range refusals reach the field through `FIELD_MAP`. `get_party_open_bills(party_id, transaction_type) -> Vec<OpenBillRow>` (oldest first, opening bills included, rounded) replaces the paged history fetch and the TS sort in `openBills.ts`. Dues sums shown in the UI go through `round2`. `ItemLot.entry_price` (per pack with a pack label, else per base unit, 4 decimals) replaces `lotEntryPrice` in `LotPriceEditModal`. `BillPreview.line_cost_per_base_unit` (purchases: rounded line total / base quantity, 4 decimals) replaces `lineCostPerBase` on `NewPurchasePage`. `usePreview` turns a rejected `DeletedReference` into a preview error with `deleted`, so `ReturnFormCustomer` / `ReturnFormVendor` show `DeletedReferenceAlert` (Restore re-runs the preview, a save-time refusal shows it too). The `ReturnFormVendor` lot filter and maximum were moved by H3 (section 31).
-* **UI rule moves (DD-97), plan.** Backend fields replace TS math: `LotPriceUpdateResult.per_pack_price`; `preview_item_form` validation errors (item form and bundle modal take the backend's `errors[]`); `ReturnFormVendor` uses §31's lots and maximum; open bills arrive oldest first from `get_party_open_bills`; dues rows carry rounded sums; `preview_purchase` lines gain `cost_per_base_unit`.
+* **UI rule moves (DD-97), plan.** *(Amended 2026-12-30 by DD-101: simple range checks are in the item and bundle forms again.)* Backend fields replace TS math: `LotPriceUpdateResult.per_pack_price`; `preview_item_form` validation errors (item form and bundle modal take the backend's `errors[]`); `ReturnFormVendor` uses §31's lots and maximum; open bills arrive oldest first from `get_party_open_bills`; dues rows carry rounded sums; `preview_purchase` lines gain `cost_per_base_unit`.
 * **Tests (`tests/no_future_dates_test.rs`, `bill_correction_test.rs`, `lot_price_test.rs`, `return_delete_test.rs`, `inventory_service_test.rs`, Vitest `money.test.ts`).**
 
 | Id | Scenario | Expect |
@@ -2949,3 +2949,16 @@ Code: `api/share_controller.rs` (Windows calls), `services/impl/share_export.rs`
 * **Writes** go to temporary names and are then renamed into place.
 * **Errors.** `ValidationError` on `dest` (folder missing or no name), on `overwrite` ("These files already exist: ..."; the path in `dest` itself is not counted), on `paths` ("Nothing to share", "Only files prepared for sharing can be shared"). `IoError` for print, image, save ("<name> is open in another program. ...") and share window failures. `OperationNotAllowed` on non-Windows.
 * **Tests.** `tests/share_test.rs` covers `share_export`; the native print, image and share calls have no automated test.
+
+## 39. Contact Format Rules (FR-62, DD-101, no schema, `feat/share-pdf`)
+
+Code: `core/contact_rules.rs`: `check_phone(&str)` and `check_tax_id(&str)`, returning `ValidationError` on `phone` or `tax_id`. Empty passes. The rules are in DD-101. `src/lib/contactRules.ts` is the UI copy.
+
+| Caller | When it checks |
+|---|---|
+| `PartyServiceImpl::create_party` | always (`phone`) |
+| `PartyServiceImpl::update_party` | only when the trimmed phone differs from the stored one |
+| `ShopSettingServiceImpl` (save) | `phone` and `tax_id` are trimmed; each is checked only when it differs from the stored value (with no stored row, always); a changed `tax_id` is upper-cased |
+| `record_import_service_impl` (party rows) | every row; a failure is a row error on `Phone`, so the all-or-nothing import writes nothing. The column rule text describes the accepted forms |
+
+* **Tests.** Unit tests in `contact_rules.rs` (examples shared with `src/__tests__/lib/contactRules.test.ts`), `tests/contact_rules_test.rs` (services), `tests/record_import_test.rs` (import).

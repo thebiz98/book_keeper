@@ -398,11 +398,19 @@ The system runs locally on a Windows laptop without requiring any standalone dat
   * **Use case.** *Actor:* owner. *Trigger:* wrong data after a bad import. *Steps:* Settings → Restore from backup → pick yesterday's auto backup → check the counts → Restore → confirm. *Outcome:* the app reopens with yesterday's data; "Before restore" holds the data from just before, so the restore can be undone the same way.
   * **Errors.** `DATE_ORDER` as above; `STOCK_INVARIANT` "Stock records don't match for lot <code>. Nothing was changed." (an internal check, reported instead of hiding the mismatch); "Base unit can't change once the item has stock or bills."
 * **FR-61: Save or share a stock list or party statement** *(added 2026-12-25, DD-100)*
-  * **Stock list.** Inventory → Select, tick items (the selection survives paging, search and filters; "Select all N matching"), Done. Name, quantity and unit are always included; sale price, MRP, category, stock status (on by default), low stock level and a typed "Required" quantity are optional. The title is "Low stock list" when the low stock filter is on and every selected item is low. The Dashboard low stock card has a **Share** button that opens Inventory already filtered and selecting.
-  * **Party statement.** Party ledger → Select, tick entries, Done. All entries: running balance column. A selection: marked "Selected entries", current balance only.
+  * **Stock list.** Inventory → Share, tick items (nothing is ticked at the start; the selection survives paging, search and filters; "Select all N matching"), Share N items. Name, quantity and unit are always included; sale price, MRP, category, stock status (on by default), low stock level and a typed "Required" quantity are optional. The title is "Low stock list" when the low stock filter is on and every selected item is low. The Dashboard low stock card has a **Share** button that opens Inventory already filtered and in share mode.
+  * **Party statement.** Party ledger → Share (every entry starts ticked), untick what is not wanted, Share N entries. The **Share ledger** icon on a Parties row opens the ledger this way. All entries: running balance column. A selection: marked "Selected entries", current balance only.
   * **Output.** PDF, or PNG with one image per page. **Save** to a chosen file, or **Share** through the Windows share window. Header from the Shop Profile; cost, profit and notes are never printed.
-  * **Use case.** *Actor:* owner. *Trigger:* reorder from a supplier. *Steps:* Dashboard → Share → tick items → Done → type the required quantities → Share → pick an app. *Outcome:* the supplier gets the list; no data changes.
+  * **Use case.** *Actor:* owner. *Trigger:* reorder from a supplier. *Steps:* Dashboard → Share → tick items → Share N items → type the required quantities → Share → pick an app. *Outcome:* the supplier gets the list; no data changes.
   * **Errors.** Numbered image files already there: confirm Replace. Target open in another program: "<name> is open in another program. Close it and try again." Saving and sharing need Windows (browser mode prints instead).
+* **FR-62: Phone and tax ID checks, and warnings that clear when fixed** *(added 2026-12-30, DD-101)*
+  * **Phone.** Optional. A 10-digit mobile number (starts 6-9), a landline with its STD code (11 digits, starts 0), or `+91` and 10 digits. Spaces and hyphens are allowed. Checked on parties (dialog, inline create, import) and the Shop Profile.
+  * **Tax / GST ID.** Optional, on the Shop Profile. A 15-character GSTIN or a 10-character PAN. A changed value is saved in capitals.
+  * **Old values.** A saved value that breaks these rules is checked only when changed. In a party import an invalid phone is a row error whatever the conflict strategy, so nothing is imported.
+  * **Warnings.** A warning shows after the field is left or on Save, and goes away as soon as the value is valid. A phone that more typing cannot fix warns while typing. Save with problems sends nothing and moves to the first one. Messages from the backend go away when the value is edited.
+  * **Numbers.** Text that is not a number (such as `5e`) is refused with "Enter a number", never read as empty. Some number boxes are not covered yet (DD-101).
+  * **Use case.** *Actor:* owner. *Trigger:* adding a supplier. *Steps:* New party → name → a phone with a digit missing → Tab. *Outcome:* the phone shows what is expected; adding the digit clears it; Save stores the party.
+  * **Errors.** "Phone can only have digits, spaces, hyphens and a leading +91"; "Enter a 10-digit mobile number, or a landline with its STD code"; "Enter a 15-character GSTIN or a 10-character PAN".
 
 ### 2.2. Non-Functional Requirements (NFR)
 
@@ -511,6 +519,9 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 ### 3.1h. In Scope — share and save additions (2026-12-25)
 65. **Save or share a stock list or party statement as PDF or image (FR-61).**
 
+### 3.1i. In Scope — field check additions (2026-12-30)
+66. **Phone and tax ID checks, and field warnings that clear when fixed (FR-62).**
+
 ### 3.2. Out of Scope (Deferred to v2 / Future Versions)
 1. **Physical Printing & PDF/Image Generation**: Thermal receipt printing, paper printouts, and PDF/image export of invoices or summaries are strictly out of scope for v1 (the Sale Summary Dialog is strictly an on-screen modal).
    *(v1.2: A4 printing of sale and purchase bills via the system print dialog is in scope, FR-27. Still out: thermal receipts, logos/footers/templates, direct PDF export of bills, printing returns.)*
@@ -569,7 +580,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 
 ## 5. System Architecture Overview
 
-> **Rule: business logic lives only in the backend** *(2026-11-24, DD-56)*. The UI never computes money, payment-status, settlement, refund, FIFO or stock rules, and never copies them. It collects input, does format checks only (empty field, not a number), and shows what the backend returns. Anything the user must see **before** saving is a **preview**: a backend dry run of the *same* service code the real command uses. The command's work runs inside a transaction that is rolled back, and the result or validation error is returned. Tests assert that `preview == result of the real command` for the same input. Display-only work is allowed in the UI: formatting, sorting a page, and mapping stored rows into form rows.
+> **Rule: business logic lives only in the backend** *(2026-11-24, DD-56)*. The UI never computes money, payment-status, settlement, refund, FIFO or stock rules, and never copies them. It collects input, does format checks only (empty field, not a number), and shows what the backend returns. *(2026-12-30, DD-101: phone and tax ID formats and simple range checks are also copied in the UI for instant warnings; the backend still decides.)* Anything the user must see **before** saving is a **preview**: a backend dry run of the *same* service code the real command uses. The command's work runs inside a transaction that is rolled back, and the result or validation error is returned. Tests assert that `preview == result of the real command` for the same input. Display-only work is allowed in the UI: formatting, sorting a page, and mapping stored rows into form rows.
 
 ```mermaid
 flowchart TD

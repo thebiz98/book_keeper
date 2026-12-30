@@ -549,7 +549,7 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
 - A bill with `balance_due = 0` before the reprice stays fully paid: `upfront = new_total − applied`. This holds for upfront-only and upfront-plus-settlements bills alike. `open < 0` is still `TOTAL_BELOW_APPLIED`.
 - A part-paid or unpaid bill keeps its upfront (capped at the new open) and takes the change in its balance due. `lot_price_upfront` in `bill_math.rs` is the one place.
 
-**DD-97 — Rounding and cleanup (2026-11-26, v1.7 FR-59; findings S6, S9, R9, L2, L4, L5, L6, L7). Amends DD-15.**
+**DD-97 — Rounding and cleanup (2026-11-26, v1.7 FR-59; findings S6, S9, R9, L2, L4, L5, L6, L7). Amends DD-15.** *(Amended 2026-12-30 by DD-101: simple range checks are in the item and bundle forms again.)*
 - One `round2` semantics: Rust is the reference and `money.ts` is aligned to it, so the two never differ at half a paisa. Stored money is rounded (`create_source_lots` total, vendor-return `total_amount`).
 - The per-line refund cap is on the total (DD-91). Totals and quantities must be finite and below a cap, so a line total can't overflow to infinity.
 - A search reindex after commit logs and retries, and never fails the save (the data is committed).
@@ -577,6 +577,23 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
 - **Sharing uses the Windows share window** (`IDataTransferManagerInterop`). There is no Outlook button: the share window lists the apps that accept files, so the app integrates with no particular one.
 - **Share folder.** Shared files are written to `%TEMP%\book_keeper_share`; files older than 24 h are removed on the next export. They are not deleted right after sharing, because the receiving app may still be reading them. `share_files` accepts only files directly in that folder.
 - **Overwrite.** The path picked in the save dialog may be replaced. Any other existing file (the numbered pages of a multi-page image) is refused until the user confirms Replace. In the share folder a file still held by another program is not replaced; the next name (`name (2)`) is used.
+- **Where it starts.** The button is **Share** on Inventory, in the party ledger and on the Dashboard low stock card. The selection bar reads "Choose items to share" or "Choose entries to share" and ends with "Share N items" or "Share N entries". Inventory starts with nothing ticked. The ledger starts with every entry ticked. Each Parties row also has a **Share ledger** icon that opens the ledger in share mode, once per opening (`startSharing`).
 - **What is printed.** Cost, profit and notes are never printed. Sale price and MRP are off until ticked.
 - **Partial ledger.** When only some entries are selected, the document is marked "Selected entries", has no running balance column and shows the current balance.
 - **Windows only.** Other platforms get an error from both commands. Browser mode (no Tauri) opens the print window instead.
+
+**DD-101 — Contact formats, and field errors that clear when fixed (2026-12-30, FR-62; owner decisions 2026-12-30). Amends DD-97.**
+- **Phone and tax ID rules.** `src-tauri/src/core/contact_rules.rs` decides. `src/lib/contactRules.ts` is a copy for instant feedback, tested with the same examples; change both together. Both fields are optional.
+  - Phone: digits, spaces, hyphens and a leading `+` only. Without spaces and hyphens it must be a 10-digit mobile (starts 6-9), an 11-digit landline with its STD code (starts 0, then 1-9), or `+91` and 10 digits (starts 1-9).
+  - Tax ID: a 15-character GSTIN or a 10-character PAN, in either case.
+- **What is stored.** The phone is stored as typed (outer spaces are trimmed). A changed tax ID is stored in capitals.
+- **Old values.** A saved value that breaks the rules is checked only when it is changed, so it never blocks other edits.
+- **Party import.** An invalid phone is a row error under every conflict strategy, so nothing is imported.
+- **When an error shows and clears** (`useFieldErrors`). Errors are computed from the current values on every render. One shows after the field was edited and left, or after Save. A phone that more typing cannot fix warns while typing. It goes away as soon as the value is valid.
+  - A backend error on a field clears when that field, or a field linked to it, changes. A form message clears on any edit.
+  - Save with problems sends nothing and focuses the first invalid field.
+  - Leaving a field for Save or Cancel shows nothing, because the new line would move the button and lose the click.
+- **Simple range checks are in the UI again** (amends DD-97, which moved the `itemForm` and `BundleCreationModal` rules to the backend), so the user is warned before Save: sale price, purchase price and service cost 0 or more, MRP above 0, opening stock and low stock level 0 or more, bundle multiplier above 1. The backend still decides. Rules that need stored data stay in the backend only.
+- **Unreadable numbers.** Text such as `5e` in a number field shows "Enter a number", and Save is refused. Before this the form read it as empty, so an existing opening balance could be removed silently.
+  - Known limit: raw number inputs are not covered (the New Purchase paid amount, the bill edit tables and paid box, `QuantityInput`, added charge lines).
+- **Locked base unit.** When the backend refuses a unit change, the stored unit is shown, the box is locked and the reason is a note, not an error.
