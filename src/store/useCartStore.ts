@@ -5,6 +5,7 @@ import type {
   BundleInput,
   CustomerInput,
 } from '@/types/store';
+import type { LotPick } from '@/types';
 import { validChargeAmount, type BillChargeLine } from '@/lib/billMath';
 
 export type { ItemInput, BundleInput, CustomerInput };
@@ -28,19 +29,22 @@ export interface CartState {
 
   /**
    * Add a line. Merges into an existing line only when item, unit (bundle) and rate are all
-   * identical. Rejects (returns false) a quantity or rate that is not a number in range
+   * identical and neither has picked lots (FR-63). Rejects (returns false) a quantity or rate that is not a number in range
    * (a format check); stock is checked by the backend preview. `rate` overrides the bundle/base price.
    */
   addItem: (
     item: ItemInput,
     quantity?: number,
     bundle?: BundleInput | null,
-    rate?: number
+    rate?: number,
+    lotPicks?: LotPick[]
   ) => boolean;
   updateQuantity: (lineId: string, quantity: number) => boolean;
   /** Switch a line's unit; sets bundleId and the suggested rate. */
   setBundle: (lineId: string, bundle: BundleInput | null) => boolean;
   updateRate: (lineId: string, rate: number) => boolean;
+  /** Sets the lots a line draws from first; an empty list = oldest first. */
+  setLotPicks: (lineId: string, picks: LotPick[]) => void;
   removeItem: (lineId: string) => void;
   /** Adds a charge/discount line; rejects (false) an amount that is not a positive number. */
   addCharge: (line: Omit<BillChargeLine, 'key'>) => boolean;
@@ -77,7 +81,7 @@ const initialState = {
 export const useCartStore = create<CartState>((set, get) => ({
   ...initialState,
 
-  addItem: (item, quantity = 1, bundle = null, rate) => {
+  addItem: (item, quantity = 1, bundle = null, rate, lotPicks = []) => {
     if (!validQty(quantity)) return false;
     if (rate !== undefined && !validRate(rate)) return false;
 
@@ -89,9 +93,12 @@ export const useCartStore = create<CartState>((set, get) => ({
       rate ?? (bundle ? bundle.salePrice ?? item.defaultSalePrice * multiplier : item.defaultSalePrice);
     const bundleId = bundle?.id;
 
-    const existingIndex = items.findIndex(
-      (i) => i.itemId === item.id && i.bundleId === bundleId && i.rate === unitRate
-    );
+    const existingIndex =
+      lotPicks.length > 0
+        ? -1
+        : items.findIndex(
+            (i) => i.itemId === item.id && i.bundleId === bundleId && i.rate === unitRate && !i.lotPicks
+          );
 
     let updated: CartLine[];
     if (existingIndex >= 0) {
@@ -113,6 +120,7 @@ export const useCartStore = create<CartState>((set, get) => ({
           rate: unitRate,
           mrp: bundle?.mrp ?? item.mrp,
           defaultSalePrice: item.defaultSalePrice,
+          ...(lotPicks.length > 0 ? { lotPicks } : {}),
         },
       ];
     }
@@ -163,6 +171,11 @@ export const useCartStore = create<CartState>((set, get) => ({
     set({ items: updated, ...countsFor(updated) });
     return true;
   },
+
+  setLotPicks: (lineId, picks) =>
+    set({
+      items: get().items.map((i) => (i.lineId === lineId ? { ...i, lotPicks: picks.length > 0 ? picks : undefined } : i)),
+    }),
 
   removeItem: (lineId) => {
     const updated = get().items.filter((i) => i.lineId !== lineId);

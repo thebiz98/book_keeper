@@ -20,7 +20,7 @@ vi.mock('@/components/domain/ItemSearchTypeahead', () => ({
 }));
 
 import { RapidBillingRow } from '@/components/domain/RapidBillingRow';
-import { LotDrawLine } from '@/components/domain/LotDrawLine';
+import { LotPicker } from '@/components/domain/LotPicker';
 
 const box = { bundleId: 5, bundleName: 'Box', unitsPerBundle: 10, bundlePrice: 100, defaultRate: 100, barcode: null };
 const lot = (id: number, unitCost: number, remaining: number, draw: number) => ({
@@ -44,10 +44,14 @@ beforeEach(() => {
   __resetHotkeys();
 });
 
-describe('LotDrawLine (FR-31)', () => {
+const lines = (d: LotDraw) => (
+  <LotPicker lots={d.lots} drawCost={d.drawCost} shortfall={d.shortfall} picks={[]} onChange={() => {}} needed={1} baseUnit="PCS" />
+);
+
+describe('LotPicker with nothing picked (FR-31)', () => {
   it('shows one row per lot (equal prices are not merged), highlights drawn lots and shows the cost', () => {
     const d = drawOf([lot(1, 40, 5, 5), lot(2, 40, 3, 1), lot(3, 42.5, 20, 0)], { drawCost: 240 });
-    const { container } = render(<LotDrawLine draw={d} baseUnit="PCS" />);
+    const { container } = render(lines(d));
     const rows = Array.from(container.querySelectorAll('[data-testid="lot-row"]'));
     expect(rows).toHaveLength(3);
     expect(rows[0].textContent).toContain('PUR-1');
@@ -68,19 +72,21 @@ describe('LotDrawLine (FR-31)', () => {
       { ...lot(1, 40, 5, 0), source: 'OPENING', transactionCode: 'OPN-1' },
       { ...lot(2, 41, 5, 0), source: 'ADJUSTMENT', transactionCode: 'ADJ-1' },
     ]);
-    const { container } = render(<LotDrawLine draw={d} baseUnit="PCS" />);
+    const { container } = render(lines(d));
     const rows = Array.from(container.querySelectorAll('[data-testid="lot-row"]'));
     expect(rows[0].textContent).toContain('(opening)');
     expect(rows[1].textContent).toContain('(unrecorded)');
   });
 
-  it('shows the shortfall in rose and caps the rows at five with a tooltip', () => {
+  it('shows the shortfall in rose and caps the rows at five until "more" is clicked', () => {
     const lots = [1, 2, 3, 4, 5, 6, 7].map((i) => lot(i, 10 + i, 2, 0));
-    const { container } = render(<LotDrawLine draw={drawOf(lots, { shortfall: 3 })} baseUnit="PCS" />);
+    const { container } = render(lines(drawOf(lots, { shortfall: 3 })));
     expect(container.querySelectorAll('[data-testid="lot-row"]')).toHaveLength(5);
     const more = container.querySelector('[data-testid="lot-more"]') as HTMLElement;
     expect(more.textContent).toBe('+2 more');
     expect(more.title).toContain('PUR-6 ₹16.00 × 2 PCS left');
+    act(() => more.click());
+    expect(container.querySelectorAll('[data-testid="lot-row"]')).toHaveLength(7);
     const short = container.querySelector('[data-testid="lot-shortfall"]') as HTMLElement;
     expect(short.textContent).toBe('short by 3');
     expect(short.className).toContain('rose');
@@ -104,7 +110,7 @@ describe('RapidBillingRow info line (FR-31)', () => {
     expect(info.textContent).toContain('₹42.50× 20 PCS left');
     expect(info.textContent).toContain('→ cost');
     expect(info.textContent).not.toContain('Rate:');
-    expect(previewLotDraw).toHaveBeenLastCalledWith(9, 1, [{ itemId: 9, quantity: 3 }]);
+    expect(previewLotDraw).toHaveBeenLastCalledWith(9, 1, [{ itemId: 9, quantity: 3 }], []);
 
     // 2 boxes of 10 -> 20 base units
     const sel = container.querySelector('[data-testid="bundle-select"]') as HTMLSelectElement;
@@ -113,7 +119,7 @@ describe('RapidBillingRow info line (FR-31)', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 150));
     });
-    expect(previewLotDraw).toHaveBeenLastCalledWith(9, 20, [{ itemId: 9, quantity: 3 }]);
+    expect(previewLotDraw).toHaveBeenLastCalledWith(9, 20, [{ itemId: 9, quantity: 3 }], []);
   });
 
   it('has no lot text when the preview returns no lots', async () => {
@@ -162,7 +168,7 @@ describe('RapidBillingRow service info line (FR-37)', () => {
     expect(info.querySelector('[data-testid="service-components-cost"]')?.textContent).toContain('₹10.00');
     expect(info.querySelector('[data-testid="service-misc-cost"]')?.textContent).toContain('₹2.50');
     expect(info.querySelector('[data-testid="service-line-cost"]')?.textContent).toContain('₹12.50');
-    expect(previewLotDraw).toHaveBeenLastCalledWith(7, 1, [{ itemId: 1, quantity: 2 }]);
+    expect(previewLotDraw).toHaveBeenLastCalledWith(7, 1, [{ itemId: 1, quantity: 2 }], []);
     const options = Array.from(container.querySelectorAll('[data-testid="bundle-select"] option')).map((o) => o.textContent);
     expect(options).toEqual(['Base (PRINT)']);
   });

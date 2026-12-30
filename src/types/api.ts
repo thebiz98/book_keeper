@@ -19,7 +19,9 @@ import type {
   SavedBundle,
   ItemBillRef,
   ItemLot,
+  LineLots,
   LotDraw,
+  LotPick,
   PreviewServiceCostPayload,
   PriorLine,
   ServiceComponentInput,
@@ -152,6 +154,11 @@ export interface CreateSaleItemPayload {
   unitPrice: number;
   /** DD-89 edit only: the stored line this line keeps; null/absent = a new line. Create rejects non-null. */
   saleItemId?: number | null;
+  /**
+   * FR-63: the lots to draw from, in order. Absent on a new line = oldest first; absent on a stored
+   * line = its lots stay. A list (even an empty one) on a stored line draws the whole line again.
+   */
+  lotPicks?: LotPick[] | null;
 }
 
 export interface CreateSalePayload {
@@ -502,6 +509,8 @@ export interface BillPreview {
   openAmount: number;
   /** null when the payload carried no payment status. */
   payment: BillPaymentPreview | null;
+  /** FR-63, sales: the lots of each line, in payload order (none for a service). */
+  lineLots?: LineLots[];
   errors: PreviewError[];
 }
 
@@ -880,8 +889,8 @@ export interface ApiClient {
   undoStockAdjustment(adjustmentId: number): Promise<AdjustmentUndoGuard>;
   /** DD-56: dry run of `undoStockAdjustment`; a refusal comes back as `canUndo: false` with the reason. */
   getAdjustmentUndoGuard(adjustmentId: number): Promise<AdjustmentUndoGuard>;
-  /** FR-31: open lots in FIFO order and the draw of `quantity` after the earlier cart lines `priorLines` (base units; services expanded by the backend). */
-  previewLotDraw(itemId: number, quantity: number, priorLines: PriorLine[]): Promise<LotDraw>;
+  /** FR-31: open lots oldest first and the draw (`lotPicks` first, FR-63) of `quantity` after the earlier cart lines `priorLines` (base units; services expanded by the backend). */
+  previewLotDraw(itemId: number, quantity: number, priorLines: PriorLine[], lotPicks?: LotPick[]): Promise<LotDraw>;
   /** FR-36: cost of one service unit from the unsaved components and Service cost (backend dry run). */
   previewServiceCost(payload: PreviewServiceCostPayload): Promise<ServiceCostPreview>;
   getServiceComponents(itemId: number): Promise<ServiceComponentView[]>;

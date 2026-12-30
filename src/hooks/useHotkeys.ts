@@ -32,6 +32,7 @@ export const HOTKEYS = {
   expenses: { combos: ['F7'], label: 'Expenses' },
   newBundle: { combos: ['Alt+B'], label: 'New Bundle' },
   newItem: { combos: ['Alt+N'], label: 'New Item' },
+  pickLots: { combos: ['Alt+L'], label: 'Choose Lots' },
   addCharge: { combos: ['Alt+X'], label: 'Charge / Discount' },
   newCustomer: { combos: ['Alt+C'], label: 'New Customer' },
   newVendor: { combos: ['Alt+V'], label: 'New Vendor' },
