@@ -30,8 +30,8 @@ The system runs locally on a Windows laptop without requiring any standalone dat
   * The user can specify the payment status: **Cash** (`PAID`), **Credit** (`UNPAID`), or **Partial** (`PARTIAL`) with an upfront `paid_amount` and remaining `balance_due`.
   * The stated status must agree with `paid_amount` (`PAID` ⇒ paid ≥ total, excess is change and is not stored; `PARTIAL` ⇒ 0 < paid < total; `UNPAID` ⇒ paid = 0). A customer is required unless `PAID`.
   * A sale bill may carry bill-level **charges** (e.g. delivery) and **discounts** (FR-19). `total_amount` (the receivable) = items subtotal + charges − discounts, and must be ≥ 0.
-* **FR-03: Strict FIFO Stock Depletion**
-  * When an item is sold, the system automatically depletes inventory from the **oldest available stock lot** (First-In, First-Out). "Oldest" is entry order (lowest lot id); back-dated entries are treated as newest and never re-cost past sales.
+* **FR-03: FIFO Stock Depletion** *(rev. 2026-12-30, FR-63: the default; the user may pick lots on a sale line)*
+  * When an item is sold and no lot is picked, the system automatically depletes inventory from the **oldest available stock lot** (First-In, First-Out). "Oldest" is entry order (lowest lot id); back-dated entries are treated as newest and never re-cost past sales.
   * When inventory for an item spans multiple batches with different purchase costs, the system splits depletion across batches and calculates the exact Cost of Goods Sold (COGS).
 * **FR-04: Negative Stock Prevention**
   * The system strictly validates available stock across all active batches before committing a sale. Sales that exceed total available stock are blocked.
@@ -215,7 +215,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 * **FR-31: Lot Purchase Prices on the Sale Entry Row** *(added 2026-11-25, v1.3, DD-60)*
   * When an item is picked on the sale entry row, the info line under the row shows the item's **open lots in FIFO order** with their **Purchase Price** and remaining quantity (e.g. `Purchase price: ₹40.00 × 5 · ₹42.50 × 20 PCS`). It replaces the old "Rate: ₹x" echo, which only repeated the Rate input. The MRP and Available figures stay.
   * The lots that the entered quantity would use (after the units of the same item already on the bill) are highlighted, with the FIFO cost of the entered quantity. This draw comes from a backend dry run (DD-56), never from TS logic. When the quantity exceeds stock the line says so.
-  * Display only: it does not change the sale rate or what is stored. The sale rate stays labelled "Rate".
+  * *(rev. 2026-12-30, FR-63)* The lots can be clicked to choose which are used first. Without a click the line only displays: it does not change the sale rate or what is stored. The sale rate stays labelled "Rate".
 * **FR-32: Dashboard Summary Cards** *(added 2026-11-25, v1.3, DD-61; FR-09 rev.)*
   * The eight separate KPI tiles are replaced by **three grouped cards**. Each card has a title and rows of `label … amount` with a short caption:
     1. **Today:** Sales (amount, "n bills") and Purchases (amount, "n batches").
@@ -410,6 +410,17 @@ The system runs locally on a Windows laptop without requiring any standalone dat
   * **Warnings.** A warning shows after the field is left or on Save, and goes away as soon as the user types in the field again. A phone that more typing cannot fix (too many digits, a letter) warns while typing, until that mistake is gone. Save with problems sends nothing and moves to the first one. Messages from the backend go away when the value is edited.
   * **Numbers.** Number boxes accept only digits and one decimal point (a leading `-` only in some), so text like `5e` cannot be typed and is never read as empty or 0. A pasted `₹1,200` becomes `1200`. On the forms a lone `-` or `.` is refused with a message; some other boxes read it as blank, which may become 0 or their minimum (DD-101). In Set Stock (counted quantity and unit cost), Edit Opening Quantity and Edit Purchase Price, a blank box is not 0: it shows "Enter a number" and cannot be saved. A typed 0 is accepted. Arrow keys and the mouse wheel no longer change values. A New Purchase quantity that is blank or 0 is refused with a message.
   * **Use case.** *Actor:* owner. *Trigger:* adding a supplier. *Steps:* New party → name → a phone with a digit missing → Tab. *Outcome:* the phone shows what is expected; adding the digit clears it; Save stores the party.
+* **FR-63: Choose which lots a sale line is taken from** *(added 2026-12-30, DD-102; amends FR-03, FR-31)*
+  * **Default.** Nothing picked: oldest first, exactly as before. Picking is optional and adds no step to normal billing.
+  * **Picking.** Clicking a lot makes it the 1st choice, the next click the 2nd, and so on. A lot gives as much as it can; what the picks don't cover comes from the oldest other lots.
+  * **Exact quantity.** A quantity typed on a lot (base units, also for a pack line) is exact: that lot gives that many, no more and no less.
+  * **Several lines of one item.** Picks are served first, in line order; automatic lines take what is left. An automatic line never takes units another line picked.
+  * **Refused, naming the item and the lot, with nothing saved:** quantities that add up to more than the line; more than the lot has free; a lot picked twice; a lot of another item; a quantity of 0 or less; and too few units in the other lots, so that an exact lot would have to give more.
+  * **A picked lot that has run out** by the time of saving gives 0 and the rest comes oldest first, unless a quantity was typed for it (then refused).
+  * **Saved bills.** A bill edit that does not send a lot choice leaves the lots alone (FR-55). One that does gives the line's units back and draws the whole line again. Bills with returns stay locked. *(Backend done; the edit form follows in the next phase.)*
+  * **Not covered.** Service components always come oldest first. So does the Set Stock count-down.
+  * **What it changes.** Cost and profit of the sale follow the lots picked. Changing the lots of an old bill changes the profit of that bill's date. A purchase line whose lot was sold from can't be removed or cut below what was sold, and picking new lots reaches that sooner.
+  * **Use case.** *Actor:* owner. *Trigger:* 7 pieces sold, 5 of them from the new box. *Steps:* New Sale → item → quantity 7 → click the new lot → Add. *Outcome:* 5 come from the new lot, 2 from the oldest; the bill's cost uses both prices.
   * **Errors.** "Phone can only have digits, spaces, hyphens and a leading +91"; "Enter a 10-digit mobile number, or a landline with its STD code"; "Enter a 15-character GSTIN or a 10-character PAN".
 
 ### 2.2. Non-Functional Requirements (NFR)
@@ -522,6 +533,9 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 ### 3.1i. In Scope — field check additions (2026-12-30)
 66. **Phone and tax ID checks, and field warnings that clear when fixed (FR-62).**
 
+### 3.1j. In Scope — lot choice (2026-12-30)
+67. **Choose which lots a sale line is taken from (FR-63).**
+
 ### 3.2. Out of Scope (Deferred to v2 / Future Versions)
 1. **Physical Printing & PDF/Image Generation**: Thermal receipt printing, paper printouts, and PDF/image export of invoices or summaries are strictly out of scope for v1 (the Sale Summary Dialog is strictly an on-screen modal).
    *(v1.2: A4 printing of sale and purchase bills via the system print dialog is in scope, FR-27. Still out: thermal receipts, logos/footers/templates, direct PDF export of bills, printing returns.)*
@@ -563,7 +577,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
 12. **Optional MRP Tracking**: `mrp` is stored as an optional reference attribute on `ITEM` and `ITEM_BUNDLE`, representing printed pack pricing distinct from the shop's actual selling price.
 13. **Soft-Delete** *(v1.5, FR-45 / FR-46)*: `ITEM` and `PARTY` rows with history are never physically deleted (a never-used item or an unreferenced party is removed permanently, DD-79 / DD-80). Delete sets `is_active = 0`, restore sets it back to `1`. Search indexes hold active rows only (DD-75). Every reference from history is by id and stays valid.
 14. **Lot Sources**: Every stock lot is a `PURCHASE_ITEM` under a `PURCHASE_TRANSACTION` whose `source` is `PURCHASE` (real supplier bill), `ADJUSTMENT` (found stock), `OPENING` (import opening stock) or `RETURN` (unlinked restockable customer return). Non-`PURCHASE` headers carry `total_amount = 0`, no party, status `PAID`, and their own code prefix (`ADJ-`, `OPN-`, `RTL-`). All purchase lists, counts, totals, payables and vendor-return pickers include only `source = PURCHASE`. *(v1.7, FR-53)* Vendor-return pickers take only `source = PURCHASE` lots **of that vendor** (header `party_id` = the return's party), and only the linked bill's lots when a bill is chosen.
-15. **FIFO Order** *(rev. 2026-11-26, v1.7)*: Lots are consumed in **entry order** (ascending `PURCHASE_ITEM.id`), not by lot date: a back-dated lot entered today is the newest. The Lot Inspector lists lots in this same order and labels it "FIFO order (entry order)".
+15. **FIFO Order** *(rev. 2026-12-30, FR-63)*: Unless the user picks lots on a line, lots are consumed in **entry order** (ascending `PURCHASE_ITEM.id`), not by lot date: a back-dated lot entered today is the newest. The Lot Inspector lists lots in this same order and labels it "FIFO order (entry order)".
 16. **Expenses are standalone cash-out events** *(2026-11-22)*: An `EXPENSE` row is itself the money event (always cash, paid on `expense_date`); it does not create `PAYMENT_SETTLEMENT` rows, because it has no bill, no party and no due. Assumption 8 still holds for every bill. Cash out for any period = ledger cash out + Σ `EXPENSE.amount` by `expense_date`.
 17. **Bill totals include charges and discounts** *(2026-11-22)*: `total_amount = items_subtotal + charges_total − discounts_total`. Everything that used `total_amount` (status cross-check, dues, ledger caps, receivables/payables) keeps using it unchanged. Reports that need item revenue or item purchase cost use `items_subtotal`. Dashboard today's sales/purchases and the trend chart use `items_subtotal`.
 18. **Purchase charges are expenses, not cost** *(2026-11-22)*: Purchase charges/discounts never change lot `unit_cost`, FIFO costs or stock valuation. They are P&L lines (Operating Expenses / Other Income) on the purchase's `transaction_date`.
@@ -1775,6 +1789,9 @@ interface CashFlowReport {                // all from PAYMENT_SETTLEMENT by sett
 // preview_lot_draw { item_id, quantity, prior_quantity }   // base units; prior = same item already on the bill
 //   -> { lots: [{ purchase_item_id, transaction_code, unit_cost, remaining_quantity, draw_quantity }],
 //        draw_cost, available, shortfall }               // lots in FIFO order; draw from the real allocation strategy
+// FR-63: + lot_picks?: [{ purchase_item_id, quantity | null }] and prior_lines[].lot_picks; result + pick_error,
+//        lots[] + free_quantity, transaction_date, pick_order. create_sale / update_sale / preview_sale lines take
+//        lot_picks; preview_sale returns line_lots[] (per line: lots, draw_cost, pick_error). See LLD 40.
 
 // --- Cash in hand (FR-33) — dashboard_api / settings_api
 // DashboardMetrics: today_net_profit removed; live_cash_in_drawer -> cash_in_hand (all-time, incl. opening cash)

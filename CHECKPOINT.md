@@ -32,6 +32,7 @@
 - **Running the app.**
   - Shop machine: the "Book Keeper" shortcut runs `scripts\launch.cmd` → `launch.ps1`: switch to `main` if another branch is checked out (it stops if there are uncommitted changes), `git pull --ff-only origin main`, rebuild `target\release\book-keeper.exe` with `npx tauri build --no-bundle` only when HEAD differs from `target\release\.built-commit`, then start the exe. Whatever is pushed to `main` goes live on its next launch.
   - Development machines: `scripts\dev-launch.cmd` → `npx tauri dev`. The console closes when the app closes; a build error keeps it open.
+  - Testing a branch: `scripts\test-launch.cmd` runs it on a copy of the newest shop backup in `%APPDATA%\com.bookkeeper.app.test` (`-Fresh` copies again). `dev-launch.cmd` uses the real shop data.
   - Only what is checked out in the folder runs.
 - **Data.**
   - The database is `%APPDATA%\com.bookkeeper.app\shop.db`.

@@ -84,7 +84,7 @@ This record is authoritative wherever the HLD, LLD, UI LLD or UI/UX spec disagre
 
 **DD-08 — Positive adjustment cost (D-13).** The lot uses the `unit_cost` of the item's most recent lot, from any source. If the item has never had a lot, `StockAdjustmentPayload.unit_cost` is required and the UI prompts for it. The sale price is never used.
 
-**DD-09 — FIFO order is entry order (D-10).** "Oldest" means the lowest `PURCHASE_ITEM.id`. This is deterministic and never re-costs past sales. Back-dated entries are treated as newest.
+**DD-09 — FIFO order is entry order (D-10).** *(Amended 2026-12-30 by DD-102: the order used when no lot is picked.)* "Oldest" means the lowest `PURCHASE_ITEM.id`. This is deterministic and never re-costs past sales. Back-dated entries are treated as newest.
 
 **DD-10 — Stock validation adds up quantities per item across all cart lines (D-11),** in both the UI and the backend. Quantities are compared with a tolerance of 1e-9.
 
@@ -351,7 +351,7 @@ Full requirements are in the HLD (FR-05 rev., FR-08 rev., FR-14 rev., FR-18 – 
 - Entry-row fields use one shared field wrapper: a fixed one-line label slot, the control, and a reserved helper slot. All controls in a row then share the same top and bottom edge, whatever the label or helper text is.
 - No schema or IPC change.
 
-**DD-60 — Sale-row lot prices come from a lot-draw dry run (2026-11-25, v1.3 FR-31).**
+**DD-60 — Sale-row lot prices come from a lot-draw dry run (2026-11-25, v1.3 FR-31).** *(Amended 2026-12-30 by DD-102: the lots can be picked.)*
 - `preview_lot_draw { item_id, quantity, prior_quantity }` runs the real `InventoryAllocationStrategy` read-only for `prior_quantity + quantity` and reports the slice used by `quantity`, together with all open lots in FIFO order. The UI only formats it (DD-56). `prior_quantity` is the base-unit sum of the same item's lines already in the cart (the same base-unit mapping the payload already uses).
 - *Why:* the old "Rate: ₹x" on the info line only echoed the input. The useful fact at the counter is what the units cost, and that can span lots.
 
@@ -511,6 +511,7 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
 - Charges keep their stored rows (name, effect) unless the user changed that row (E9).
 - The purchase edit keeps `item_name` and `pack_label` on kept lots whose item didn't change (E2).
 - The edit form sends `sale_item_id`, loads each line's item and bundle by id (`get_item`, `bundle_id`), and gates Save on `dirty` (E3, E4). So a notes-only save leaves allocations, costs, names and the UPFRONT row byte-identical.
+- *(Amended 2026-12-30 by DD-102: a line sent with a lot list is released in full and drawn again.)*
 - DD-09 itself (FIFO = entry order) stands; only the extra quantity of an edited line takes the oldest lots at edit time.
 
 **DD-90 — Deleted references are frozen (2026-11-26, v1.7 FR-54 / FR-55, owner D10; findings E5, E6). Amends DD-76 ("Bill edits may keep existing lines of a deleted item": only unchanged) and DD-77 ("Settlements on such a party are allowed": no longer).**
@@ -605,3 +606,14 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
   - Set Stock (counted quantity, and unit cost while shown), Edit Opening Quantity and Edit Purchase Price use `onBlank`, because 0 is a valid value there. A blank box shows "Enter a number", nothing is previewed and nothing can be saved. A typed 0 is accepted.
   - The New Purchase quantity is no longer forced to 0.001 while typing, so `0.5` can be typed. A blank or 0 quantity is refused with a message.
 - **Locked base unit.** When the backend refuses a unit change, the stored unit is shown, the box is locked and the reason is a note, not an error.
+
+**DD-102 — The user may pick the lots of a sale line (2026-12-30, FR-63; owner decisions 2026-12-30). Amends DD-09, DD-60, DD-89.**
+- **Owner decisions.** Click order is the order of use. A typed quantity is exact, and the rest comes from other lots only. Lots can be changed on saved bills, for existing and new lines. Sales of normal items, replacement items and stock reductions are in scope; service components and the Set Stock count-down stay oldest first.
+- **One planner.** `core/lot_draw.rs` is the only place that turns picks into a draw. Previews and writes both use it, so what is shown is what is saved. The allocation strategy still owns the default order (DD-08).
+- **Order across lines:** all picks (line order), then the remainder of lines with picks, then automatic lines. *Why:* an automatic line entered first must not take the lot another line asked for.
+- **An open pick never fails, a typed one can.** Without a quantity the pick means "this one first", so an empty lot falls through to the oldest. With a quantity it is a statement of fact, so a mismatch is refused.
+- **Who does what.** The UI holds the choice and checks the simple limits while typing (the DD-101 pattern). The split comes from the debounced preview, which stores nothing. Saving is one call; the backend checks everything again on current stock, in the transaction.
+- **On an edit** `lot_picks` absent = lots untouched (DD-89); a list = the line is released in full and drawn again; an empty list = back to oldest first.
+- **Draw order is kept.** Allocation rows are written in draw order, so returns and quantity cuts give back the last lot drawn first.
+- **No schema change.** The picks are not stored; the allocation rows are the record of what was used.
+- **Test copy.** `scripts\test-launch.cmd` runs a branch under the identifier `com.bookkeeper.app.test`. `BOOK_KEEPER_DB_PATH` (DD-20) alone is not safe for this: it moves only the database, and automatic backups of the copy would land in the shop's backup folder.

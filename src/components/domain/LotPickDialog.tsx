@@ -28,7 +28,7 @@ export const LotPickDialog: React.FC<LotPickDialogProps> = ({
     onClose={onClose}
     title="Choose lots"
     description={`${itemName}: ${Number(needed.toFixed(3))} ${baseUnit}`}
-    size="lg"
+    size="xl"
     footer={
       <Button size="sm" data-testid="lots-done" onClick={onClose}>
         Done
