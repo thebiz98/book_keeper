@@ -25,7 +25,16 @@ function checkWarnings(phone: () => HTMLInputElement, other: () => HTMLElement) 
   focus(phone());
   setInput(phone(), '98765432101');
   expect(errorOf(phone())).toBe(FORM);
+  // Erasing below 10 digits is still typing: quiet until the field is left again.
+  setInput(phone(), '9876543');
+  expect(errorOf(phone())).toBeNull();
+  blurTo(other());
+  expect(errorOf(phone())).toBe(FORM);
+  focus(phone());
+  setInput(phone(), '98765432');
+  expect(errorOf(phone())).toBeNull();
   setInput(phone(), '9876543210');
+  blurTo(other());
   expect(errorOf(phone())).toBeNull();
   expect(phone().getAttribute('aria-invalid')).toBeNull();
 }

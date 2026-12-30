@@ -589,7 +589,7 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
 - **What is stored.** The phone is stored as typed (outer spaces are trimmed). A changed tax ID is stored in capitals.
 - **Old values.** A saved value that breaks the rules is checked only when it is changed, so it never blocks other edits.
 - **Party import.** An invalid phone is a row error under every conflict strategy, so nothing is imported.
-- **When an error shows and clears** (`useFieldErrors`). Errors are computed from the current values on every render. One shows after the field was edited and left, or after Save. A phone that more typing cannot fix warns while typing. It goes away as soon as the value is valid.
+- **When an error shows and clears** (`useFieldErrors`). Errors are computed from the current values on every render. One shows after the field was edited and left, or after Save. Typing in the field hides it, and the field is checked again on leaving it or on Save, so nobody is corrected in the middle of typing. A phone that more typing cannot fix (too many digits, a letter) warns while typing, only until that mistake is gone.
   - A backend error on a field clears when that field, or a field linked to it, changes. A form message clears on any edit.
   - Save with problems sends nothing and focuses the first invalid field.
   - Leaving a field for Save or Cancel shows nothing, because the new line would move the button and lose the click.

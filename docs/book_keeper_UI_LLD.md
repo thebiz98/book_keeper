@@ -226,7 +226,7 @@ interface NumericInputProps extends Omit<TextInputProps, 'onChange'> {
 }
 ```
 * `TextInput type="number"` renders a text box with `inputMode="decimal"`, drops `min`, `max` and `step`, and filters what is typed or pasted through `src/lib/numberText.ts` (DD-101). `NumericInput` allows `-` only when it has no `min` or a negative one.
-* Without `onBlank`, a blank or lone `.` in a `NumericInput` sends 0, and leaving the box shows the minimum or 0. With `onBlank`, it calls `onBlank(true)` instead of `onChange`, and the box stays blank. A number calls `onBlank(false)`, then `onChange`. The caller holds the blank flag, shows "Enter a number" through `error`, and clears the flag when it resets the value. Used by `SetStockDialog`, `OpeningQtyEditModal` and `LotPriceEditModal` (DD-101).
+* Without `onBlank`, a blank or lone `.` in a `NumericInput` sends 0, and leaving the box shows the minimum or 0. With `onBlank`, it calls `onBlank(true)` instead of `onChange`, and the box stays blank. A number calls `onBlank(false)`, then `onChange`. Leaving the box blank shows "Enter a number"; typing hides it. The caller holds the blank flag, blocks Save with it, and clears the flag when it resets the value. Used by `SetStockDialog`, `OpeningQtyEditModal` and `LotPriceEditModal` (DD-101).
 * **`NumberBox`** (`src/components/ui/NumberBox.tsx`): an unstyled text box for a value kept as a number, with the same filter. Props: the input attributes except `type`, plus `value: number | null`, `onChange(value: number | null)`, `blankZero?` (show 0 as empty) and `allowNegative?` (default false). It holds the typed text, so `0.` and `12.` survive. Used by `QuantityInput`, the bill edit tables and paid box, the New Purchase paid amount and added charge lines.
 
 #### 3. `Select` & `Combobox`
@@ -876,8 +876,8 @@ All rules stay in the backend (DD-56): the UI renders preview and guard fields a
 ## Field errors and contact checks (FR-62, DD-101)
 * **`useFieldErrors<K>(problems, { immediate })`** (`src/hooks/useFieldErrors.ts`). The form computes `problems` (field → message or null) from its current values on every render.
   * Returns `error(key)`, `onBlur(key)`, `changed(key?, ...linked)`, `setServerError(key, message)`, `formError`, `setFormError`, `submit()`, `reset()` and `formRef`.
-  * `error(key)` is the backend error if there is one, else the problem once shown: after an edit and a blur, after `submit`, or while typing for keys in `immediate` (used when `phoneCannotRecover`).
-  * `changed` runs on every edit: it drops the backend errors of `key` and `linked`, and the form message. `changed()` marks no field.
+  * `error(key)` is the backend error if there is one, else the problem once shown: after an edit and a blur, after `submit`, or while the key is in `immediate` (used when `phoneCannotRecover`).
+  * `changed` runs on every edit: it hides the problem of `key` until the next blur or `submit`, and drops the backend errors of `key` and `linked`, and the form message. `changed()` marks no field.
   * `submit()` returns false when there is a problem, shows every problem and focuses the first `aria-invalid` element inside `formRef`.
   * `onBlur` does nothing when focus moves into `[data-form-actions]` or `[data-modal-close]`.
   * `reset()` runs when a form opens or switches record.

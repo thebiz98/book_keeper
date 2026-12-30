@@ -171,6 +171,8 @@ describe('SetStockDialog blank boxes', () => {
     await settle();
     setInput(cost()!, '');
     await settle();
+    expect(errorOf(cost()!)).toBeNull(); // still typing
+    leave(cost()!);
     expect(cost()!.value).toBe('');
     expect(errorOf(cost()!)).toBe('Enter a number');
   });
@@ -283,6 +285,7 @@ describe.each(LOT_DIALOGS)('$name blank box', (d) => {
     const calls = api[d.preview].mock.calls.length;
 
     setInput(input(), '');
+    expect(errorOf(input())).toBeNull(); // still typing
     await tryLotSave();
     expect(save().disabled).toBe(true);
     leave(input());

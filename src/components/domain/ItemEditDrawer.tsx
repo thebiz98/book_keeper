@@ -385,7 +385,7 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
           <ServiceComponentsEditor
             rows={components}
             onChange={(rows) => {
-              fields.changed();
+              fields.changed('components');
               setComponents(rows);
             }}
             serviceCost={serviceCost}

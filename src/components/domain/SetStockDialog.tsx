@@ -282,7 +282,6 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
                 value={counted}
                 onChange={changeCount}
                 onBlank={setCountBlank}
-                error={countBlank ? 'Enter a number' : undefined}
                 min={0}
                 precision={3}
               />
@@ -356,7 +355,6 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
               value={typedCost ?? view?.unitCost ?? 0}
               onChange={setTypedCost}
               onBlank={setCostBlank}
-              error={costBlank ? 'Enter a number' : undefined}
               min={0}
             />
           )}

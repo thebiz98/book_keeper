@@ -116,7 +116,6 @@ export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, b
             value={qty}
             onChange={setQty}
             onBlank={setBlank}
-            error={blank ? 'Enter a number' : undefined}
             min={0}
             autoFocus
           />

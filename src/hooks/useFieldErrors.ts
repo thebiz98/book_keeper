@@ -4,7 +4,6 @@ import type { FocusEvent } from 'react';
 interface State<K extends string> {
   edited: ReadonlySet<K>;
   shown: ReadonlySet<K>;
-  submitted: boolean;
   server: Partial<Record<K, string>>;
   formError: string | null;
 }
@@ -12,15 +11,14 @@ interface State<K extends string> {
 const initialState = <K extends string>(): State<K> => ({
   edited: new Set(),
   shown: new Set(),
-  submitted: false,
   server: {},
   formError: null,
 });
 
 /**
  * When to show field errors. `problems` is computed by the form from its current values on every
- * render, so a shown error follows the value and goes away as soon as it is valid. A problem shows
- * once the field was edited and left, after a Save attempt, or (keys in `immediate`) as typed.
+ * render. A problem shows once the field was edited and left, or after a Save attempt; typing in the
+ * field hides it until then. Keys in `immediate` (typing more cannot fix them) show as typed.
  *
  * Attach `formRef` to the element around the fields: a refused `submit` focuses the first
  * `aria-invalid` one inside it. DOM order is form order, so no per-field refs are needed, and it
@@ -34,19 +32,13 @@ export function useFieldErrors<K extends string>(
   const [focusRequest, setFocusRequest] = useState(0);
   const formRef = useRef<HTMLDivElement>(null);
 
-  // An immediate warning stays "shown" after the value stops being hopeless.
-  const newlyImmediate = immediate.filter((k) => state.edited.has(k) && !state.shown.has(k));
-  if (newlyImmediate.length > 0) {
-    setState((s) => ({ ...s, shown: new Set([...s.shown, ...newlyImmediate]) }));
-  }
-
   useEffect(() => {
     if (focusRequest === 0) return;
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [focusRequest]);
 
   const error = (key: K): string | undefined => {
-    const visible = state.submitted || state.shown.has(key);
+    const visible = state.shown.has(key) || (state.edited.has(key) && immediate.includes(key));
     return state.server[key] ?? (visible ? (problems[key] ?? undefined) : undefined);
   };
 
@@ -57,12 +49,15 @@ export function useFieldErrors<K extends string>(
     setState((s) => (s.edited.has(key) ? { ...s, shown: new Set([...s.shown, key]) } : s));
   };
 
-  /** Call on every edit. `linked` fields also drop their backend error. */
+  /** Call on every edit: hides the field's problem. `linked` fields also drop their backend error. */
   const changed = (key?: K, ...linked: K[]) => {
     setState((s) => {
       const server = { ...s.server };
       for (const k of key ? [key, ...linked] : linked) delete server[k];
-      return { ...s, edited: key ? new Set([...s.edited, key]) : s.edited, server, formError: null };
+      if (!key) return { ...s, server, formError: null };
+      const shown = new Set(s.shown);
+      shown.delete(key);
+      return { edited: new Set([...s.edited, key]), shown, server, formError: null };
     });
   };
 
@@ -76,8 +71,9 @@ export function useFieldErrors<K extends string>(
 
   /** True when there is nothing to fix; otherwise shows every problem and focuses the first. */
   const submit = (): boolean => {
-    const ok = !Object.values(problems).some(Boolean);
-    setState((s) => ({ ...s, submitted: true, server: {}, formError: null }));
+    const invalid = (Object.keys(problems) as K[]).filter((k) => problems[k]);
+    const ok = invalid.length === 0;
+    setState((s) => ({ ...s, shown: new Set([...s.shown, ...invalid]), server: {}, formError: null }));
     if (!ok) setFocusRequest((n) => n + 1);
     return ok;
   };

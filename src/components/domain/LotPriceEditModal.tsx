@@ -154,7 +154,6 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
             value={price}
             onChange={setPrice}
             onBlank={setBlank}
-            error={blank ? 'Enter a number' : undefined}
             min={0}
             autoFocus
           />

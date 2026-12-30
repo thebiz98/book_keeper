@@ -8,7 +8,7 @@ export interface NumericInputProps
   onChange: (val: number) => void;
   /**
    * For boxes where blank must not mean 0. A blank or lone "." calls onBlank(true) instead of
-   * onChange, and the box stays blank on leaving. A number calls onBlank(false), then onChange.
+   * onChange, and the box stays blank on leaving, with "Enter a number" under it. A number calls onBlank(false), then onChange.
    */
   onBlank?: (blank: boolean) => void;
   allowDecimals?: boolean;
@@ -38,6 +38,9 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       value !== undefined && value !== null ? String(value) : ''
     );
 
+    /** A blank box was left (onBlank only). Not shown while typing, as in useFieldErrors. */
+    const [leftBlank, setLeftBlank] = React.useState(false);
+
     // Re-sync from the prop only when it differs from what the user typed, so
     // "1.50" is not rewritten to "1.5" mid-typing.
     React.useEffect(() => {
@@ -52,6 +55,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
       const raw = e.target.value;
       setDisplayVal(raw);
+      setLeftBlank(false);
 
       if (raw === '' || raw === '.' || raw === '-') {
         if (onBlank) onBlank(true);
@@ -79,6 +83,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       let parsed = allowDecimals ? parseFloat(displayVal) : parseInt(displayVal, 10);
       if (isNaN(parsed) && onBlank) {
         setDisplayVal('');
+        if (!e.relatedTarget?.closest('[data-form-actions], [data-modal-close]')) setLeftBlank(true);
         onBlank(true);
         onBlur?.(e);
         return;
@@ -110,6 +115,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
         autoSelectOnFocus={autoSelectOnFocus}
         className={cn('tabular-nums font-mono text-right', className)}
         {...props}
+        error={leftBlank && displayVal === '' ? 'Enter a number' : props.error}
       />
     );
   }

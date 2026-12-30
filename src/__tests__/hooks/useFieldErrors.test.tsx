@@ -60,7 +60,7 @@ describe('useFieldErrors', () => {
     expect(errorOf('a')).toBeNull();
   });
 
-  it('shows after edit and blur, then follows the value', () => {
+  it('shows after edit and blur, hides while typing, and shows again on leaving', () => {
     focus(el('a'));
     setInput(el('a'), 'x');
     expect(errorOf('a')).toBeNull();
@@ -69,8 +69,15 @@ describe('useFieldErrors', () => {
     setInput(el('a'), 'xyz');
     expect(errorOf('a')).toBeNull();
     expect(el('a').getAttribute('aria-invalid')).toBeNull();
+    blurTo(el('b'));
+    expect(errorOf('a')).toBeNull();
+    focus(el('a'));
     setInput(el('a'), 'xy');
+    expect(errorOf('a')).toBeNull();
+    blurTo(el('b'));
     expect(errorOf('a')).toBe('A is short');
+    setInput(el('a'), 'x');
+    expect(errorOf('a')).toBeNull();
   });
 
   it('stays quiet when focus leaves for the form buttons', () => {
@@ -80,13 +87,21 @@ describe('useFieldErrors', () => {
     expect(errorOf('a')).toBeNull();
   });
 
-  it('shows an immediate problem while typing, and keeps following it', () => {
+  it('shows an immediate problem while typing, and hides it once typing can fix it', () => {
     setInput(el('a'), '!');
     expect(errorOf('a')).toBe('A is short');
     setInput(el('a'), 'x');
-    expect(errorOf('a')).toBe('A is short');
-    setInput(el('a'), 'xyz');
     expect(errorOf('a')).toBeNull();
+  });
+
+  it('after a refused Save, typing hides only that field, until the next Save', () => {
+    click(el('save'));
+    expect(errorOf('a')).toBe('A is short');
+    setInput(el('a'), 'x');
+    expect(errorOf('a')).toBeNull();
+    expect(errorOf('b')).toBe('B is required');
+    click(el('save'));
+    expect(errorOf('a')).toBe('A is short');
   });
 
   it('submit shows everything and focuses the first problem', () => {
@@ -109,8 +124,8 @@ describe('useFieldErrors', () => {
     expect(document.getElementById('form-error')).toBeNull();
     setInput(el('a'), 'xyz');
     expect(errorOf('a')).toBeNull();
-    click(el('save'));
     setInput(el('a'), '');
+    click(el('save'));
     expect(errorOf('a')).toBe('A is short');
     click(el('reset'));
     expect(errorOf('a')).toBeNull();
