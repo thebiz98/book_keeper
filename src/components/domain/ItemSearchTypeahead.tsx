@@ -24,6 +24,8 @@ export interface ItemSearchTypeaheadProps {
   placeholder?: string;
   autoFocus?: boolean;
   className?: string;
+  /** See LiveSearchTypeahead. */
+  errorId?: string;
   /** Receives the underlying input, for focus management by the caller. */
   inputRef?: React.MutableRefObject<HTMLInputElement | null>;
   /** Clear the query after a selection (default true). */
@@ -70,6 +72,7 @@ export const ItemSearchTypeahead: React.FC<ItemSearchTypeaheadProps> = ({
   placeholder = 'Search item by name or barcode (F4)...',
   autoFocus = false,
   className,
+  errorId,
   inputRef,
   clearOnSelect = true,
   selectedLabel,
@@ -100,6 +103,7 @@ export const ItemSearchTypeahead: React.FC<ItemSearchTypeaheadProps> = ({
     debounceMs={SEARCH_DEBOUNCE_MS}
     autoFocus={autoFocus}
     className={className}
+    errorId={errorId}
     inputRef={inputRef}
     clearOnSelect={clearOnSelect}
     selectedLabel={selectedLabel}

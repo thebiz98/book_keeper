@@ -87,6 +87,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       <TextInput
         ref={ref}
         type="number"
+        reformats
         value={displayVal}
         onChange={handleChange}
         onBlur={handleBlur}

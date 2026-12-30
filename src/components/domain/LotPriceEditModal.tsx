@@ -71,6 +71,9 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lotId, reloadKey]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [price, reloadKey]);
+
   /** Format check only: a number, 0 or more. */
   const problem = !Number.isFinite(price) || price < 0 ? 'Purchase price must be 0 or more' : null;
   // `reload` is part of the input: a corrected payment changes the answer for the same price.

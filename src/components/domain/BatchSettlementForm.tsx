@@ -83,6 +83,9 @@ export const BatchSettlementForm: React.FC<BatchSettlementFormProps> = ({
     };
   }, [transactionType, partyId]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [amount, rows, date, paymentMode, notes]);
+
   const outstanding = round2(bills.reduce((s, b) => s + b.balanceDue, 0)); // display
 
   /** Set while the Amount box drives the rows; typing it asks the backend for the oldest-first split. */

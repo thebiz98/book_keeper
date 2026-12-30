@@ -138,6 +138,9 @@ export const ReturnFormCustomer: React.FC<ReturnFormCustomerProps> = ({ initialB
     }
   }, [initialBillId, loadBill]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [mode, lines, freeLines, detail, customer, date, settlement, reason, notes, issue]);
+
   const patchLine = (i: number, p: Partial<BillLine>) =>
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...p } : l)));
   const patchFree = (key: number, p: Partial<FreeLine>) =>

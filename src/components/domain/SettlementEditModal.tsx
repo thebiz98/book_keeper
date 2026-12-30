@@ -43,6 +43,9 @@ export const SettlementEditModal: React.FC<SettlementEditModalProps> = ({
     setError(null);
   }, [settlement]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [amount, date, mode, notes]);
+
   // Format checks only; the cap against the bill's balance is the backend's (shown if save is refused).
   const problem = !(amount > 0) ? 'Amount must be greater than 0' : !date ? 'Date is required' : null;
 

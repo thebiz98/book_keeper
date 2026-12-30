@@ -8,6 +8,17 @@ import { NumericInput } from '../ui/NumericInput';
 import { TextInput } from '../ui/TextInput';
 import { ExpenseTypeField } from './ExpenseTypeField';
 import { refreshAppMetrics } from './navParams';
+import { validationField } from './formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
+
+type ExpenseField = 'date' | 'type' | 'amount' | 'notes';
+
+const BACKEND_FIELDS: Record<string, ExpenseField> = {
+  expense_date: 'date',
+  expense_type_id: 'type',
+  amount: 'amount',
+  notes: 'notes',
+};
 
 export interface ExpenseFormProps {
   /** Expense being edited, or null for a new one. */
@@ -27,7 +38,11 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
   const [amount, setAmount] = useState(0);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const fields = useFieldErrors<ExpenseField>({
+    date: date ? null : 'Date is required',
+    type: type ? null : 'Choose or create an expense type.',
+    amount: amount > 0 ? null : 'Amount must be greater than 0.',
+  });
   const [saved, setSaved] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [resetN, setResetN] = useState(0);
@@ -42,9 +57,10 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
       setType({ id: editing.expenseTypeId, name: editing.expenseTypeName, isActive: true, createdAt: editing.createdAt });
       setAmount(editing.amount);
       setNotes(editing.notes ?? '');
-      setError(null);
+      fields.reset();
       setSaved(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
 
   useEffect(() => {
@@ -66,23 +82,16 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
     setAmount(0);
     setResetN((n) => n + 1); // remount Amount so its displayed text (and blur re-format) is dropped
     setNotes('');
-    setError(null);
+    fields.reset(); // after the focus move, so the blur it causes leaves nothing showing
   };
 
   const submit = async () => {
     if (busy) return;
-    if (!type) {
-      setError('Choose or create an expense type.');
-      typeInputRef.current?.focus();
-      return;
-    }
-    if (!(amount > 0)) {
-      setError('Amount must be greater than 0.');
-      amountRef.current?.focus();
+    if (!fields.submit() || !type) {
+      setSaved(null);
       return;
     }
     setBusy(true);
-    setError(null);
     const payload = { expenseDate: date, expenseTypeId: type.id, amount, notes: notes.trim() ? notes.trim() : null };
     try {
       const wasEdit = editing !== null;
@@ -92,7 +101,9 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
       reset();
       onSaved(e, wasEdit);
     } catch (e) {
-      setError(errorMessage(e));
+      const field = BACKEND_FIELDS[validationField(e) ?? ''];
+      if (field) fields.setServerError(field, errorMessage(e));
+      else fields.setFormError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -127,13 +138,19 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
         )}
       </div>
 
+      <div ref={fields.formRef} className="contents">
       <TextInput
         label="Date"
         type="date"
         data-testid="expense-date"
         value={date}
         max={todayLocal()}
-        onChange={(e) => setDate(e.target.value)}
+        onChange={(e) => {
+          fields.changed('date');
+          setDate(e.target.value);
+        }}
+        onBlur={fields.onBlur('date')}
+        error={fields.error('date')}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -144,7 +161,11 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
 
       <ExpenseTypeField
         value={type}
-        onChange={setType}
+        onChange={(t) => {
+          fields.changed('type');
+          setType(t);
+        }}
+        invalidMessage={fields.error('type')}
         inputRef={typeInputRef}
         onPicked={() => setTimeout(() => amountRef.current?.focus(), 0)}
       />
@@ -156,7 +177,13 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
         data-testid="expense-amount"
         value={amount}
         min={0}
-        onChange={setAmount}
+        onChange={(v) => {
+          // NumericInput repeats the value on blur, which must not clear a backend error.
+          if (v !== amount) fields.changed('amount');
+          setAmount(v);
+        }}
+        onBlur={fields.onBlur('amount')}
+        error={fields.error('amount')}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.ctrlKey) {
             e.preventDefault();
@@ -170,7 +197,11 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
         label="Notes"
         data-testid="expense-notes"
         value={notes}
-        onChange={(e) => setNotes(e.target.value)}
+        onChange={(e) => {
+          fields.changed('notes');
+          setNotes(e.target.value);
+        }}
+        error={fields.error('notes')}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.ctrlKey) {
             e.preventDefault();
@@ -179,18 +210,20 @@ export const ExpenseForm: React.FC<ExpenseFormProps> = ({ editing, codeKey, onSa
         }}
       />
 
-      {error && (
+      </div>
+
+      {fields.formError && (
         <div role="alert" data-testid="expense-error" className="text-xs text-rose-600 dark:text-rose-400">
-          {error}
+          {fields.formError}
         </div>
       )}
-      {saved && !error && (
+      {saved && !fields.formError && (
         <div role="status" data-testid="expense-saved" className="text-xs text-emerald-600 dark:text-emerald-400">
           {saved}
         </div>
       )}
 
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex items-center justify-end gap-2" data-form-actions>
         <Button type="button" variant="outline" size="sm" onClick={clear} disabled={busy} hotkey="Esc">
           {editing ? 'Cancel edit' : 'Clear'}
         </Button>

@@ -7,6 +7,7 @@ import { Modal } from '../ui/Modal';
 import { FormActions, enterToSubmit } from '../ui/FormActions';
 import { TextInput } from '../ui/TextInput';
 import { parseOptional, validationField } from './formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
 import { HIGHLIGHT_ROW } from '@/lib/utils';
 
 export interface BundleCreationModalProps {
@@ -25,11 +26,30 @@ export interface BundleCreationModalProps {
   mrpKnown?: boolean;
 }
 
-type FieldErrors = Partial<
-  Record<'bundleName' | 'unitsPerBundle' | 'mrp' | 'defaultBundlePrice' | 'barcode', string>
->;
+type BundleField = 'bundleName' | 'unitsPerBundle' | 'mrp' | 'defaultBundlePrice' | 'barcode';
 
-const FIELD_MAP: Record<string, keyof FieldErrors> = {
+/** Required, format and simple range checks only (DD-56), worded as the backend's refusals. */
+function bundleProblems(
+  bundleName: string,
+  mult: number,
+  price: number | null,
+  mrp: number | null
+): Partial<Record<BundleField, string | null>> {
+  const optional = (v: number | null, ok: (n: number) => boolean, range: string) =>
+    v === null ? null : !Number.isFinite(v) ? 'Enter a number (or leave empty)' : ok(v) ? null : range;
+  return {
+    bundleName: bundleName.trim() ? null : 'Bundle name is required',
+    unitsPerBundle: !Number.isFinite(mult)
+      ? 'Enter a number for the multiplier'
+      : mult > 1
+        ? null
+        : 'Units per bundle must be greater than 1',
+    defaultBundlePrice: optional(price, (n) => n >= 0, 'Bundle price must be a number that is 0 or more'),
+    mrp: optional(mrp, (n) => n > 0, 'Bundle MRP must be greater than 0 (leave it empty for no MRP)'),
+  };
+}
+
+const FIELD_MAP: Record<string, BundleField> = {
   bundle_name: 'bundleName',
   bundleName: 'bundleName',
   units_per_bundle: 'unitsPerBundle',
@@ -58,8 +78,9 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const fields = useFieldErrors<BundleField>(
+    isOpen ? bundleProblems(bundleName, Number(multiplier), parseOptional(salePrice), parseOptional(mrp)) : {}
+  );
   const submitting = useRef(false);
   const priceRef = useRef<HTMLInputElement>(null);
 
@@ -70,8 +91,7 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
     setSalePrice(bundle?.defaultBundlePrice != null ? String(bundle.defaultBundlePrice) : '');
     setMrp(bundle?.mrp != null ? String(bundle.mrp) : '');
     setBarcode(bundle?.barcode ?? '');
-    setError(null);
-    setFieldErrors({});
+    fields.reset();
     setShowSuggestions(false);
     submitting.current = false;
 
@@ -79,6 +99,7 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
       .getBundleSuggestions()
       .then((sugs) => setSuggestions(Array.isArray(sugs) ? sugs : []))
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, bundle]);
 
   const filtered = useMemo(() => {
@@ -92,31 +113,19 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
     setBundleName(sug.bundleName);
     setMultiplier(String(sug.unitsPerBundle));
     setShowSuggestions(false);
-    setFieldErrors((f) => ({ ...f, bundleName: undefined, unitsPerBundle: undefined }));
+    fields.changed('bundleName', 'unitsPerBundle');
     setTimeout(() => priceRef.current?.focus(), 0);
   };
 
   const handleSave = async () => {
     if (submitting.current) return;
-    const errs: FieldErrors = {};
+    if (!fields.submit()) return;
     const mult = Number(multiplier);
     const price = parseOptional(salePrice);
     const mrpVal = parseOptional(mrp);
 
-    if (!bundleName.trim()) errs.bundleName = 'Bundle name is required';
-    // Format only (DD-56, DD-97): the ranges (multiplier, price, MRP) are the backend's to refuse.
-    if (!Number.isFinite(mult)) errs.unitsPerBundle = 'Enter a number for the multiplier';
-    if (price !== null && !Number.isFinite(price)) errs.defaultBundlePrice = 'Enter a number (or leave empty)';
-    if (mrpVal !== null && !Number.isFinite(mrpVal)) errs.mrp = 'Enter a number (or leave empty)';
-    setFieldErrors(errs);
-    if (Object.keys(errs).length > 0) {
-      setError(null);
-      return;
-    }
-
     submitting.current = true;
     setIsLoading(true);
-    setError(null);
 
     const body = {
       bundleName: bundleName.trim(),
@@ -135,8 +144,8 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
     } catch (err) {
       const field = validationField(err);
       const key = field ? FIELD_MAP[field] : undefined;
-      if (key) setFieldErrors({ [key]: errorMessage(err) });
-      else setError(errorMessage(err) || 'Failed to save bundle');
+      if (key) fields.setServerError(key, errorMessage(err));
+      else fields.setFormError(errorMessage(err) || 'Failed to save bundle');
     } finally {
       submitting.current = false;
       setIsLoading(false);
@@ -181,7 +190,7 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
         />
       }
     >
-      <div className="flex flex-col gap-4 py-1" onKeyDown={enterToSubmit(() => void handleSave())}>
+      <div ref={fields.formRef} className="flex flex-col gap-4 py-1" onKeyDown={enterToSubmit(() => void handleSave())}>
         <div className="grid grid-cols-2 gap-3">
           <div className="relative">
             <TextInput
@@ -189,14 +198,18 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
               placeholder="e.g. Box, Dozen, Pack"
               value={bundleName}
               onChange={(e) => {
+                fields.changed('bundleName');
                 setBundleName(e.target.value);
                 setShowSuggestions(true);
                 setHighlight(0);
               }}
               onFocus={() => setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 120)}
+              onBlur={(e) => {
+                fields.onBlur('bundleName')(e);
+                setTimeout(() => setShowSuggestions(false), 120);
+              }}
               onKeyDown={onNameKeyDown}
-              error={fieldErrors.bundleName}
+              error={fields.error('bundleName')}
               autoFocus
               autoComplete="off"
               role="combobox"
@@ -241,8 +254,12 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
               min={2}
               step="any"
               value={multiplier}
-              onChange={(e) => setMultiplier(e.target.value)}
-              error={fieldErrors.unitsPerBundle}
+              onChange={(e) => {
+                fields.changed('unitsPerBundle');
+                setMultiplier(e.target.value);
+              }}
+              onBlur={fields.onBlur('unitsPerBundle')}
+              error={fields.error('unitsPerBundle')}
               autoSelectOnFocus
               className="text-right font-mono"
             />
@@ -259,8 +276,12 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
               step="any"
               placeholder="optional"
               value={salePrice}
-              onChange={(e) => setSalePrice(e.target.value)}
-              error={fieldErrors.defaultBundlePrice}
+              onChange={(e) => {
+                fields.changed('defaultBundlePrice');
+                setSalePrice(e.target.value);
+              }}
+              onBlur={fields.onBlur('defaultBundlePrice')}
+              error={fields.error('defaultBundlePrice')}
               autoSelectOnFocus
               className="text-right font-mono"
             />
@@ -275,8 +296,12 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
               step="any"
               placeholder={isEdit && !mrpKnown ? 'not loaded: re-enter or it is cleared' : 'optional'}
               value={mrp}
-              onChange={(e) => setMrp(e.target.value)}
-              error={fieldErrors.mrp}
+              onChange={(e) => {
+                fields.changed('mrp');
+                setMrp(e.target.value);
+              }}
+              onBlur={fields.onBlur('mrp')}
+              error={fields.error('mrp')}
               autoSelectOnFocus
               className="text-right font-mono"
             />
@@ -289,8 +314,12 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
             data-enter-submit="off"
             placeholder="Scan outer package barcode (optional)"
             value={barcode}
-            onChange={(e) => setBarcode(e.target.value)}
-            error={fieldErrors.barcode}
+            onChange={(e) => {
+              fields.changed('barcode');
+              setBarcode(e.target.value);
+            }}
+            onBlur={fields.onBlur('barcode')}
+            error={fields.error('barcode')}
           />
         </div>
 
@@ -300,9 +329,9 @@ export const BundleCreationModal: React.FC<BundleCreationModalProps> = ({
           </p>
         )}
 
-        {error && (
+        {fields.formError && (
           <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-            {error}
+            {fields.formError}
           </p>
         )}
       </div>

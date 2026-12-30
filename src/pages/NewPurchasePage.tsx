@@ -249,6 +249,13 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
 
   const handleRemoveLine = (key: number) => setLines((prev) => prev.filter((l) => l.key !== key));
 
+  // A refusal is about the purchase as it was: any edit drops it.
+  useEffect(
+    () => setError(null),
+    [lines, charges, vendorId, inwardDate, supplierInvoiceRef, notes, paymentStatus, paidInput]
+  );
+  useEffect(() => setDraftError(null), [unitChoice, quantity, amount.priceText, amount.totalText]);
+
   // DD-56: every figure comes from the backend. `totals` previews the bill without a payment (line
   // totals, charges, total, what is open); `payPreview` adds the chosen payment (balance, errors).
   const bill = useMemo<PreviewPurchasePayload | null>(

@@ -90,6 +90,9 @@ export const NewSalePage: React.FC = () => {
   });
   const totals = preview.data;
 
+  // A refusal is about the bill as it was: any edit drops it.
+  useEffect(() => setError(null), [items, charges, selectedCustomer, invoiceDate, notes]);
+
   const rowRef = useRef<RapidBillingRowHandle>(null);
   const chargesRef = useRef<BillChargesPanelHandle>(null);
   const bundleSeq = useRef(0);
@@ -223,18 +226,21 @@ export const NewSalePage: React.FC = () => {
       </div>
 
       {/* Rapid Billing Entry Cockpit */}
-      <RapidBillingRow
-        ref={rowRef}
-        autoFocus
-        onAddLine={handleAddLine}
-        onCompleteBill={openPayment}
-        onOpenBundleModal={(item) => {
-          setBundleItem(item);
-          setIsBundleModalOpen(true);
-        }}
-        newBundle={newBundle}
-        priorLines={() => items.map((l) => ({ itemId: l.itemId, quantity: l.quantity * l.unitsPerBundle }))}
-      />
+      {/* Typing in the entry row is an edit too ("Cannot add ..."). */}
+      <div className="contents" onChange={() => setError(null)}>
+        <RapidBillingRow
+          ref={rowRef}
+          autoFocus
+          onAddLine={handleAddLine}
+          onCompleteBill={openPayment}
+          onOpenBundleModal={(item) => {
+            setBundleItem(item);
+            setIsBundleModalOpen(true);
+          }}
+          newBundle={newBundle}
+          priorLines={() => items.map((l) => ({ itemId: l.itemId, quantity: l.quantity * l.unitsPerBundle }))}
+        />
+      </div>
 
       {/* Cart Line Items Table */}
       <div className="flex-1 min-h-[220px]">

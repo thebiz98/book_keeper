@@ -158,8 +158,9 @@ describe('ExpensesPage', () => {
     await waitFor(() => (tid('expense-type-selected')?.textContent ?? '').includes('Tea'));
     setInput(tid('expense-amount')!, '5');
     click(tid('expense-save')!);
-    await waitFor(() => !!tid('expense-error'));
-    expect(tid('expense-error')!.textContent).toContain('Amount must be greater than 0');
+    await waitFor(() => tid('expense-amount')!.getAttribute('aria-invalid') === 'true');
+    expect(q(`[id="${tid('expense-amount')!.id}-error"]`)!.textContent).toBe('Amount must be greater than 0');
+    expect(tid<HTMLInputElement>('expense-amount')!.value).toBe('5');
   });
 
   it('client check: saving without a type shows a message and calls nothing', async () => {
@@ -167,8 +168,8 @@ describe('ExpensesPage', () => {
     render(<ExpensesPage />);
     await waitFor(() => !!tid('expense-save'));
     click(tid('expense-save')!);
-    await waitFor(() => !!tid('expense-error'));
-    expect(tid('expense-error')!.textContent).toContain('Choose or create an expense type');
+    await waitFor(() => tid('expense-type-input')!.getAttribute('aria-invalid') === 'true');
+    expect(bodyText()).toContain('Choose or create an expense type');
     expect(api.createExpense).not.toHaveBeenCalled();
   });
 

@@ -44,19 +44,15 @@ describe('BundleCreationModal', () => {
     expect(document.querySelector(`label[for="${active.id}"]`)?.textContent).toContain('Bundle Sale Price');
   });
 
-  it('multiplier range is the backend rule (DD-56): sent as typed, its refusal shows on the field', async () => {
-    const { container, api } = mount({
-      createBundle: vi.fn().mockRejectedValue({
-        type: 'ValidationError',
-        details: { field: 'units_per_bundle', message: 'Units per bundle must be greater than 1' },
-      }),
-    });
+  it('a multiplier of 1 warns on the field and is not sent', async () => {
+    const { container, api } = mount();
     await flush(60);
     typeInto(nameInput(container), 'Single');
     typeInto(multInput(container), '1');
     click(byText(container, 'button', /Create Bundle/));
     await flush();
-    expect(api.createBundle).toHaveBeenCalledWith(expect.objectContaining({ unitsPerBundle: 1 }));
+    expect(api.createBundle).not.toHaveBeenCalled();
+    expect(multInput(container).getAttribute('aria-invalid')).toBe('true');
     expect(container.textContent).toContain('Units per bundle must be greater than 1');
   });
 

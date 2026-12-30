@@ -76,7 +76,11 @@ export function useFieldErrors<K extends string>(
 
   /** True when there is nothing to fix; otherwise shows every problem and focuses the first. */
   const submit = (): boolean => {
-    const ok = !Object.values(problems).some(Boolean);
+    // Unreadable number text reaches the form as "", so no problem above can see it.
+    const inputs = Array.from(formRef.current?.querySelectorAll('input') ?? []);
+    const unreadable = inputs.filter((el) => el.validity?.badInput && !el.hasAttribute('data-reformats'));
+    unreadable.forEach((el) => el.dispatchEvent(new Event('invalid', { cancelable: true })));
+    const ok = unreadable.length === 0 && !Object.values(problems).some(Boolean);
     setState((s) => ({ ...s, submitted: true, server: {}, formError: null }));
     if (!ok) setFocusRequest((n) => n + 1);
     return ok;

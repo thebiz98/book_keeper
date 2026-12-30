@@ -35,6 +35,9 @@ export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lotId]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [qty]);
+
   /** Format check only: a number, 0 or more. */
   const problem = !Number.isFinite(qty) || qty < 0 ? 'Quantity must be 0 or more' : null;
   const previewInput = useMemo<UpdateOpeningQuantityPayload | null>(

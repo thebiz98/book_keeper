@@ -239,20 +239,16 @@ describe('Item edit drawer', () => {
     });
   });
 
-  it('edit sends the changed Low Stock Level; a negative is the backend rule (DD-56)', async () => {
+  it('edit sends the changed Low Stock Level; a negative warns on the field and is not sent', async () => {
     const { api, container } = mount();
     await flush();
     await openEdit(container);
     const low = inputByLabel(container, /Low Stock Level/);
     expect(low.value).toBe('5');
-    api.updateItem.mockRejectedValueOnce({
-      type: 'ValidationError',
-      details: { field: 'low_stock_threshold', message: 'Low stock level must be a number that is 0 or more' },
-    });
     typeInto(low, '-1');
     click(byText(container, 'button', /Save Changes/));
     await flush();
-    expect(api.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ lowStockThreshold: -1 }));
+    expect(api.updateItem).not.toHaveBeenCalled();
     expect(container.textContent).toContain('Low stock level must be a number that is 0 or more');
     typeInto(low, '12');
     click(byText(container, 'button', /Save Changes/));
@@ -260,19 +256,14 @@ describe('Item edit drawer', () => {
     expect(api.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ lowStockThreshold: 12 }));
   });
 
-  it('MRP 0 is a backend rule (DD-56): sent as typed, its refusal shows under MRP', async () => {
-    const { api, container } = mount({
-      updateItem: vi.fn().mockRejectedValue({
-        type: 'ValidationError',
-        details: { field: 'mrp', message: 'MRP must be greater than 0 (leave it empty for no MRP)' },
-      }),
-    });
+  it('MRP 0 warns under MRP and is not sent', async () => {
+    const { api, container } = mount();
     await flush();
     await openEdit(container);
     typeInto(inputByLabel(container, /^MRP/), '0');
     click(byText(container, 'button', /Save Changes/));
     await flush();
-    expect(api.updateItem).toHaveBeenCalledWith(1, expect.objectContaining({ mrp: 0 }));
+    expect(api.updateItem).not.toHaveBeenCalled();
     expect(container.textContent).toContain('MRP must be greater than 0');
   });
 

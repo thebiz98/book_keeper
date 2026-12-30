@@ -70,16 +70,22 @@ export function validateItemForm(
   const costVal = parseOptional(input.initialCost);
   const lowVal = parseOptional(input.lowStock);
 
-  // Format and required-field checks only (DD-56, DD-97): the backend refuses negative, zero or
-  // too-large values, and its message lands on the field through FIELD_MAP.
+  // Required, format and simple range checks only (DD-56, DD-97), worded as the backend's refusals.
+  // Rules that need stored data (duplicate names, stock) stay in the backend (see FIELD_MAP).
   const notNumber = (v: number | null) => v !== null && !Number.isFinite(v);
+  const negative = (v: number | null) => v !== null && v < 0;
+  const service = mode === 'service';
   if (!input.name.trim()) errs.name = 'Item name is required';
   if (!input.baseUnit.trim()) errs.baseUnit = 'Base unit is required';
   if (priceVal === null || !Number.isFinite(priceVal)) errs.defaultSalePrice = 'Enter a sale price';
-  if (mode !== 'service' && notNumber(lowVal)) errs.lowStockThreshold = 'Enter a number for the low stock level';
+  else if (priceVal < 0) errs.defaultSalePrice = 'Sale price must be a number that is 0 or more';
+  if (!service && notNumber(lowVal)) errs.lowStockThreshold = 'Enter a number for the low stock level';
+  else if (!service && negative(lowVal)) errs.lowStockThreshold = 'Low stock level must be a number that is 0 or more';
   const svcCostVal = parseOptional(input.serviceCost ?? '');
-  if (mode === 'service' && notNumber(svcCostVal)) errs.serviceCost = 'Enter a number (leave empty for none)';
-  if (notNumber(mrpVal)) errs.mrp = 'Enter a number (leave empty for none)';
+  if (service && notNumber(svcCostVal)) errs.serviceCost = 'Enter a number (leave empty for none)';
+  else if (service && negative(svcCostVal)) errs.serviceCost = 'Service cost must be a number that is 0 or more';
+  if (!service && notNumber(mrpVal)) errs.mrp = 'Enter a number (leave empty for none)';
+  else if (!service && mrpVal !== null && mrpVal <= 0) errs.mrp = 'MRP must be greater than 0 (leave it empty for no MRP)';
   if (mode === 'create') {
     if (notNumber(stockVal)) errs.initialStock = 'Enter a number';
     if (notNumber(costVal)) errs.initialCost = 'Enter a number';
@@ -88,13 +94,19 @@ export function validateItemForm(
     if (stockVal === null || !Number.isFinite(stockVal)) errs.initialStock = 'Enter the stock on hand';
     if (costVal === null || !Number.isFinite(costVal)) errs.initialCost = 'Enter the purchase price';
   }
+  if (mode === 'create' || mode === 'quick-stock') {
+    if (negative(stockVal)) errs.initialStock = 'Opening stock must be a number that is 0 or more';
+    // The cost is only used (and checked by the backend) when there is stock to value.
+    if (stockVal !== null && stockVal !== 0 && negative(costVal)) errs.initialCost = 'Purchase price must be 0 or more';
+  }
   if (Object.keys(errs).length > 0) return { errors: errs, values: null };
   return {
     errors: errs,
     values: {
-      mrp: mrpVal,
+      // A service shows neither MRP nor low stock level: text left from Physical must not be sent.
+      mrp: service && !(mrpVal !== null && mrpVal > 0) ? null : mrpVal,
       price: priceVal as number,
-      lowStock: (lowVal ?? 5) as number,
+      lowStock: lowVal === null || (service && !(lowVal >= 0)) ? 5 : lowVal,
       stock: stockVal,
       cost: costVal,
       serviceCost: svcCostVal,

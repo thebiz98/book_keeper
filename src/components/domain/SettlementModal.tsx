@@ -9,6 +9,11 @@ import { NumericInput } from '../ui/NumericInput';
 import { Select } from '../ui/Select';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { BatchSettlementForm } from './BatchSettlementForm';
+import { TextInput } from '../ui/TextInput';
+import { validationField } from './formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
+
+const BACKEND_FIELDS: Record<string, 'amount' | 'date'> = { amount_paid: 'amount', settlement_date: 'date' };
 
 export interface SettlementModalProps {
   isOpen: boolean;
@@ -43,7 +48,14 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
   const [paymentMode, setPaymentMode] = useState<string>('CASH');
   const [notes, setNotes] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const fields = useFieldErrors<'amount' | 'date'>(
+    isOpen
+      ? {
+          amount: amount > 0 ? null : 'Settlement amount must be greater than 0',
+          date: date ? null : 'Settlement date is required',
+        }
+      : {}
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -51,24 +63,14 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
       setDate(todayLocal());
       setPaymentMode('CASH');
       setNotes('');
-      setError(null);
+      fields.reset();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, totalDue, transactionId]);
 
-  const validation = (): string | null => {
-    if (!(amount > 0)) return 'Settlement amount must be greater than 0';
-    if (!date) return 'Settlement date is required';
-    return null;
-  };
-
   const handleSettle = async () => {
-    const v = validation();
-    if (v) {
-      setError(v);
-      return;
-    }
+    if (!fields.submit()) return;
     setIsLoading(true);
-    setError(null);
     try {
       await api.settleBillPayment({
         partyId,
@@ -82,7 +84,9 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
       onSettled?.(amount);
       onClose();
     } catch (err) {
-      setError(errorMessage(err));
+      const field = BACKEND_FIELDS[validationField(err) ?? ''];
+      if (field) fields.setServerError(field, errorMessage(err));
+      else fields.setFormError(errorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -98,7 +102,7 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
       description={`Settles this bill only - ${partyName}`}
       size="md"
       footer={
-        <>
+        <div className="contents" data-form-actions>
           <Button variant="outline" size="sm" onClick={onClose} hotkey="Esc">
             Cancel
           </Button>
@@ -111,10 +115,10 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
           >
             Record Settlement
           </Button>
-        </>
+        </div>
       }
     >
-      <div className="flex flex-col gap-4 py-1">
+      <div ref={fields.formRef} className="flex flex-col gap-4 py-1">
         <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
           <div>
             <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -137,27 +141,35 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
             label="Settlement Amount (₹) *"
             aria-label="Settlement amount"
             value={amount}
-            onChange={setAmount}
+            onChange={(v) => {
+              if (v !== amount) fields.changed('amount');
+              setAmount(v);
+            }}
+            onBlur={fields.onBlur('amount')}
+            error={fields.error('amount')}
             min={0}
             autoFocus
           />
-          <div className="flex flex-col gap-1">
-            <label htmlFor="settle-date" className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Settlement Date
-            </label>
-            <input
-              id="settle-date"
-              type="date"
-              value={date}
-              max={todayLocal()}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+          <TextInput
+            id="settle-date"
+            label="Settlement Date"
+            type="date"
+            value={date}
+            max={todayLocal()}
+            onChange={(e) => {
+              fields.changed('date');
+              setDate(e.target.value);
+            }}
+            onBlur={fields.onBlur('date')}
+            error={fields.error('date')}
+          />
           <Select
             label="Payment Mode"
             value={paymentMode}
-            onChange={(val) => setPaymentMode(String(val))}
+            onChange={(val) => {
+              fields.changed();
+              setPaymentMode(String(val));
+            }}
             options={[
               { value: 'CASH', label: 'Cash Drawer' },
               { value: 'UPI', label: 'UPI / QR Code' },
@@ -174,15 +186,18 @@ const SingleBillSettlement: React.FC<SettlementModalProps> = ({
               type="text"
               placeholder="e.g. UPI Ref / receipt no."
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                fields.changed();
+                setNotes(e.target.value);
+              }}
               className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
 
-        {error && (
+        {fields.formError && (
           <p role="alert" className="text-xs text-rose-600 dark:text-rose-400 font-medium">
-            {error}
+            {fields.formError}
           </p>
         )}
       </div>

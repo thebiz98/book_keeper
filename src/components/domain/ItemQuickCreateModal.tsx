@@ -5,7 +5,8 @@ import { Modal } from '../ui/Modal';
 import { TextInput } from '../ui/TextInput';
 import { FormActions, enterToSubmit } from '../ui/FormActions';
 import { validationField } from './formUtils';
-import { FIELD_MAP, validateItemForm, type ItemFormErrors } from './itemForm';
+import { FIELD_MAP, validateItemForm, type ItemField } from './itemForm';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
 
 export interface ItemQuickCreateModalProps {
   isOpen: boolean;
@@ -32,8 +33,11 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
   const [cost, setCost] = useState('');
-  const [errors, setErrors] = useState<ItemFormErrors>({});
-  const [error, setError] = useState<string | null>(null);
+  const check = validateItemForm(
+    { name, baseUnit, mrp, price, lowStock: String(LOW_STOCK_DEFAULT), initialStock: stock, initialCost: cost },
+    withStock ? 'quick-stock' : 'quick'
+  );
+  const fields = useFieldErrors<ItemField>(isOpen ? check.errors : {});
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
@@ -45,31 +49,18 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
     setPrice('');
     setStock('');
     setCost('');
-    setErrors({});
-    setError(null);
+    fields.reset();
     submitting.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialName, withStock]);
 
   const save = async () => {
     if (submitting.current) return;
-    const { errors: errs, values } = validateItemForm(
-      {
-        name,
-        baseUnit,
-        mrp,
-        price,
-        lowStock: String(LOW_STOCK_DEFAULT),
-        initialStock: stock,
-        initialCost: cost,
-      },
-      withStock ? 'quick-stock' : 'quick'
-    );
-    setErrors(errs);
-    if (!values) return;
+    const { values } = check;
+    if (!fields.submit() || !values) return;
 
     submitting.current = true;
     setSaving(true);
-    setError(null);
     const itemName = name.trim();
     const unit = baseUnit.trim().toUpperCase();
     try {
@@ -107,8 +98,8 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
     } catch (e) {
       const f = validationField(e);
       const key = f ? FIELD_MAP[f] : undefined;
-      if (key) setErrors({ [key]: errorMessage(e) });
-      else setError(errorMessage(e) || 'Failed to create item');
+      if (key) fields.setServerError(key, errorMessage(e));
+      else fields.setFormError(errorMessage(e) || 'Failed to create item');
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -132,13 +123,17 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
         />
       }
     >
-      <div className="flex flex-col gap-3 py-1" onKeyDown={enterToSubmit(() => void save())}>
+      <div ref={fields.formRef} className="flex flex-col gap-3 py-1" onKeyDown={enterToSubmit(() => void save())}>
         <TextInput
           label="Item Name *"
           data-testid="quick-item-name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={errors.name}
+          onChange={(e) => {
+            fields.changed('name');
+            setName(e.target.value);
+          }}
+          onBlur={fields.onBlur('name')}
+          error={fields.error('name')}
           autoFocus
           autoComplete="off"
         />
@@ -147,8 +142,12 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
             label="Base Unit *"
             data-testid="quick-item-unit"
             value={baseUnit}
-            onChange={(e) => setBaseUnit(e.target.value.toUpperCase())}
-            error={errors.baseUnit}
+            onChange={(e) => {
+              fields.changed('baseUnit');
+              setBaseUnit(e.target.value.toUpperCase());
+            }}
+            onBlur={fields.onBlur('baseUnit')}
+            error={fields.error('baseUnit')}
           />
           <TextInput
             label="MRP (₹, optional)"
@@ -158,8 +157,12 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
             step="any"
             placeholder="none"
             value={mrp}
-            onChange={(e) => setMrp(e.target.value)}
-            error={errors.mrp}
+            onChange={(e) => {
+              fields.changed('mrp');
+              setMrp(e.target.value);
+            }}
+            onBlur={fields.onBlur('mrp')}
+            error={fields.error('mrp')}
             className="text-right font-mono"
           />
           <TextInput
@@ -169,8 +172,12 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
             min={0}
             step="any"
             value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            error={errors.defaultSalePrice}
+            onChange={(e) => {
+              fields.changed('defaultSalePrice');
+              setPrice(e.target.value);
+            }}
+            onBlur={fields.onBlur('defaultSalePrice')}
+            error={fields.error('defaultSalePrice')}
             className="text-right font-mono"
           />
         </div>
@@ -183,8 +190,12 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
               min={0}
               step="any"
               value={stock}
-              onChange={(e) => setStock(e.target.value)}
-              error={errors.initialStock}
+              onChange={(e) => {
+                fields.changed('initialStock', 'initialCost');
+                setStock(e.target.value);
+              }}
+              onBlur={fields.onBlur('initialStock')}
+              error={fields.error('initialStock')}
               className="text-right font-mono"
             />
             <TextInput
@@ -194,15 +205,19 @@ export const ItemQuickCreateModal: React.FC<ItemQuickCreateModalProps> = ({
               min={0}
               step="any"
               value={cost}
-              onChange={(e) => setCost(e.target.value)}
-              error={errors.initialCost}
+              onChange={(e) => {
+                fields.changed('initialCost', 'initialStock');
+                setCost(e.target.value);
+              }}
+              onBlur={fields.onBlur('initialCost')}
+              error={fields.error('initialCost')}
               className="text-right font-mono"
             />
           </div>
         )}
-        {error && (
+        {fields.formError && (
           <p role="alert" className="text-sm text-red-600">
-            {error}
+            {fields.formError}
           </p>
         )}
       </div>

@@ -90,6 +90,9 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
   // A new count can change the direction and the paths, so the user picks again.
   useEffect(() => setPicked(null), [counted, mode]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [mode, counted, addQty, date, typedCost, notes, picked]);
+
   const noteVal = notes.trim() || null;
   const input = useMemo<StockInput | null>(() => {
     if (!isOpen || !date) return null;
