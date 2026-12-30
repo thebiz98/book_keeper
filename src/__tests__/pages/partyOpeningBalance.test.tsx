@@ -9,6 +9,7 @@ import { installApi, flush, waitFor, click, setInput, bodyText, buttonByText } f
 
 const dlg = () => document.querySelector('[role="dialog"]')!;
 const dlgInput = (type: string) => dlg().querySelector<HTMLInputElement>(`input[type="${type}"]`)!;
+const amountInput = () => dlg().querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
 const nameInput = () => dlg().querySelector<HTMLInputElement>('input')!;
 
 const row = (over: Partial<PartyListRow> = {}): PartyListRow => ({
@@ -34,7 +35,7 @@ describe('Party dialog: opening balance (FR-35)', () => {
     await openAdd();
     expect(dlgInput('date').value).toBe(todayLocal());
     expect(dlgInput('date').max).toBe(todayLocal());
-    setInput(dlgInput('number'), '500');
+    setInput(amountInput(), '500');
     setInput(dlgInput('date'), '2026-04-01');
     click(buttonByText(/^Save/, dlg()));
     await flush();
@@ -75,12 +76,12 @@ describe('Party dialog: opening balance (FR-35)', () => {
     await waitFor(() => bodyText().includes('Ramesh'));
     click(document.querySelector('button[title="Edit"]')!);
     await flush();
-    expect(dlgInput('number').value).toBe('500');
+    expect(amountInput().value).toBe('500');
     expect(dlgInput('date').value).toBe('2026-04-01');
     expect(dlg().querySelector('[data-testid="opening-settled"]')!.textContent).toContain('₹200 already settled');
     expect(dlg().querySelector('select')!.disabled).toBe(true);
     // Emptying the field asks the backend to remove the bill.
-    setInput(dlgInput('number'), '');
+    setInput(amountInput(), '');
     click(buttonByText(/^Save/, dlg()));
     await flush();
     expect(api.updateParty.mock.calls[0][1].openingBalance).toMatchObject({ amount: 0 });
@@ -95,7 +96,7 @@ describe('Party dialog: opening balance (FR-35)', () => {
     });
     render(<PartiesPage />);
     await openAdd();
-    setInput(dlgInput('number'), '10');
+    setInput(amountInput(), '10');
     click(buttonByText(/^Save/, dlg()));
     await flush();
     expect(dlg().textContent).toContain('already settled against the opening balance');

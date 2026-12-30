@@ -43,6 +43,8 @@ export interface LiveSearchTypeaheadProps<T> {
   /** Enter on the unchanged `selectedLabel` (e.g. move on to the quantity). */
   onLabelEnter?: () => void;
   className?: string;
+  /** Set while the field is invalid: the id of the message the parent shows. */
+  errorId?: string;
   inputRef?: React.MutableRefObject<HTMLInputElement | null>;
   /**
    * `dropdown` (default): absolute popover under the input. `inline`: the results sit in normal
@@ -81,6 +83,7 @@ export function LiveSearchTypeahead<T>({
   onQueryChange,
   onLabelEnter,
   className,
+  errorId,
   inputRef: externalInputRef,
   resultsMode = 'dropdown',
   resultsClassName,
@@ -262,6 +265,8 @@ export function LiveSearchTypeahead<T>({
           aria-activedescendant={activeId}
           aria-autocomplete="list"
           aria-label={ariaLabel}
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
           data-testid={testId}
           autoComplete="off"
           disabled={disabled}
@@ -277,7 +282,10 @@ export function LiveSearchTypeahead<T>({
             if (optionCount > 0) setIsOpen(true);
           }}
           placeholder={placeholder}
-          className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm pl-9 pr-8 py-2 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors disabled:opacity-50"
+          className={cn(
+            'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm pl-9 pr-8 py-2 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-colors disabled:opacity-50',
+            errorId && 'border-rose-500 focus:ring-rose-500 focus:border-rose-500'
+          )}
         />
         {showSpinner && (
           <Loader2

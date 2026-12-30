@@ -1,6 +1,7 @@
 import React from 'react';
 import type { BillPreview, PaymentStatus } from '@/types';
 import { CurrencyDisplay } from '../../common/CurrencyDisplay';
+import { NumberBox } from '../../ui/NumberBox';
 
 /** Paid / Partial / Unpaid control and the paid amount. Dumb: the figures shown are passed in. */
 export const PaymentStatusControl: React.FC<{
@@ -39,14 +40,14 @@ export const PaymentStatusControl: React.FC<{
       </div>
       <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs">
         <span className="text-slate-400">Paid: ₹</span>
-        <input
-          type="number"
+        <NumberBox
+          // A new box per mode: typed text must not carry over to the computed figure.
+          key={status === 'PARTIAL' ? 'typed' : 'computed'}
           aria-label="Paid amount"
-          min={0}
-          step="any"
           disabled={status !== 'PARTIAL'}
-          value={status === 'PARTIAL' ? paidInput || '' : paidShown}
-          onChange={(e) => onPaidInput(parseFloat(e.target.value) || 0)}
+          value={status === 'PARTIAL' ? paidInput : paidShown}
+          blankZero={status === 'PARTIAL'}
+          onChange={(v) => onPaidInput(v ?? 0)}
           className="w-24 bg-transparent font-mono font-bold text-right focus:outline-none disabled:opacity-60"
         />
       </div>

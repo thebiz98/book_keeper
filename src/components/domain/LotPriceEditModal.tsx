@@ -35,6 +35,8 @@ const Row: React.FC<{ label: string; old: React.ReactNode; next: React.ReactNode
  */
 export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseUnit, onClose, onSaved }) => {
   const [price, setPrice] = useState(0);
+  /** A cleared box is not 0: nothing is previewed or saved until a number is typed. */
+  const [blank, setBlank] = useState(false);
   const [detail, setDetail] = useState<PurchaseDetailView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -48,6 +50,7 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
   useEffect(() => {
     if (!lot) return;
     setPrice(lot.entryPrice ?? lot.unitCost); // computed by the backend (DD-97)
+    setBlank(false);
     setError(null);
     setEditingRow(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,13 +74,16 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lotId, reloadKey]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [price, blank, reloadKey]);
+
   /** Format check only: a number, 0 or more. */
   const problem = !Number.isFinite(price) || price < 0 ? 'Purchase price must be 0 or more' : null;
   // `reload` is part of the input: a corrected payment changes the answer for the same price.
   const previewInput = useMemo<{ payload: UpdateLotPricePayload; reload: number } | null>(
-    () => (lot && !problem ? { payload: { purchaseItemId: lot.purchaseItemId, unitPrice: price }, reload: reloadKey } : null),
+    () => (lot && !blank && !problem ? { payload: { purchaseItemId: lot.purchaseItemId, unitPrice: price }, reload: reloadKey } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lotId, price, problem, reloadKey]
+    [lotId, price, blank, problem, reloadKey]
   );
   const preview = usePreview<{ payload: UpdateLotPricePayload; reload: number }, LotPriceUpdateResult>({
     input: previewInput,
@@ -91,7 +97,7 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
   const changed = result != null && result.newUnitCost !== result.oldUnitCost;
   const settlementRows = (detail?.settlements ?? []).filter((s) => s.kind === 'SETTLEMENT');
 
-  const canSave = !problem && !preview.isLoading && result != null && previewErrors.length === 0 && changed;
+  const canSave = !blank && !problem && !preview.isLoading && result != null && previewErrors.length === 0 && changed;
 
   const save = async () => {
     if (!lot || !canSave || saving) return;
@@ -142,10 +148,12 @@ export const LotPriceEditModal: React.FC<LotPriceEditModalProps> = ({ lot, baseU
             </div>
           </div>
           <NumericInput
+            key={lotId}
             label={`Purchase price per ${unitLabel} (₹) *`}
             aria-label="Purchase price"
             value={price}
             onChange={setPrice}
+            onBlank={setBlank}
             min={0}
             autoFocus
           />

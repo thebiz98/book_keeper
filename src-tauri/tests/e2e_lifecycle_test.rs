@@ -69,7 +69,7 @@ fn test_e2e_5_step_lifecycle_scenario() {
 
         let item = tx.items().find_by_id(1).unwrap().unwrap();
         assert_eq!(item.current_stock, 100.0);
-        assert_eq!(item.is_low_stock, false);
+        assert!(!item.is_low_stock);
     }
 
     // STEP 2: Inward Purchase 2 (Lot #2) - 50 Pencils @ ₹6/pc (Paid = ₹300)
@@ -105,7 +105,7 @@ fn test_e2e_5_step_lifecycle_scenario() {
 
         let item = tx.items().find_by_id(1).unwrap().unwrap();
         assert_eq!(item.current_stock, 150.0, "Total stock is 100 + 50 = 150");
-        assert_eq!(item.is_low_stock, false);
+        assert!(!item.is_low_stock);
     }
 
     // STEP 3: Counter Sale - 120 Pencils @ ₹10/pc (Paid = ₹1,200)

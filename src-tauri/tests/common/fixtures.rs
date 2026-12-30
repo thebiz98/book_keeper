@@ -119,6 +119,7 @@ pub fn create_test_purchase_tx(
 /// Factory helper for creating test PurchaseItem lots (FIFO Lots).
 /// `_bundle_id` is accepted for call-site compatibility but ignored: bill lines no longer
 /// reference bundles (DD-28); `pack_quantity` is the entered pack quantity, `pack_label` None.
+#[allow(clippy::too_many_arguments)]
 pub fn create_test_purchase_lot(
     id: i64,
     purchase_tx_id: i64,

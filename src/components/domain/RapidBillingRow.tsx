@@ -25,6 +25,7 @@ import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { ItemSearchTypeahead } from './ItemSearchTypeahead';
 import { ItemQuickCreateModal } from './ItemQuickCreateModal';
 import { LotDrawLine, ServiceDrawLine } from './LotDrawLine';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface BillingLineEntry {
   item: ItemSearchResult;
@@ -54,7 +55,6 @@ export interface RapidBillingRowHandle {
 }
 
 const BASE = 'base';
-const NUMBER_RE = /^\d*\.?\d*$/;
 
 const fmtQty = (n: number) => String(Number(n.toFixed(3)));
 
@@ -312,9 +312,10 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               disabled={!item}
               value={qty}
               onChange={(e) => {
-                if (NUMBER_RE.test(e.target.value)) {
+                const text = cleanNumberText(e.target.value, false);
+                if (text !== null) {
                   amount.freeze(); // before the new qty: keeps a rate derived from a typed total
-                  setQty(e.target.value);
+                  setQty(text);
                   setError(null);
                 }
               }}
@@ -356,8 +357,9 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               title={amount.fromTotal ? 'Set from the item total' : undefined}
               value={amount.priceText}
               onChange={(e) => {
-                if (NUMBER_RE.test(e.target.value)) {
-                  amount.editPrice(e.target.value);
+                const text = cleanNumberText(e.target.value, false);
+                if (text !== null) {
+                  amount.editPrice(text);
                   setError(null);
                 }
               }}

@@ -405,7 +405,7 @@ fn parties_import_matches_active_parties_only() {
     let old = e.party("Ravi Traders", PartyType::Customer, None, None);
     e.sale(Some(old), 20.0);
     e.parties.delete_party(old).unwrap();
-    let f = file("Name,Type,Phone,Notes,Opening Balance,As Of Date\nRavi Traders,CUSTOMER,99999,,,\n");
+    let f = file("Name,Type,Phone,Notes,Opening Balance,As Of Date\nRavi Traders,CUSTOMER,9999999999,,,\n");
     let rep = e.rec.validate_parties_import(&f, ConflictStrategy::Skip).unwrap();
     assert!(rep.duplicates.is_empty(), "a deleted party is not a duplicate: {rep:?}");
     let s = e.rec.execute_parties_import(&f, ConflictStrategy::Skip).unwrap();

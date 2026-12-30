@@ -6,6 +6,7 @@ import { todayLocal } from '@/lib/dates';
 import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Select';
 import { TextInput } from '../../ui/TextInput';
+import { NumberBox } from '../../ui/NumberBox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/Table';
 import { CurrencyDisplay } from '../../common/CurrencyDisplay';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
@@ -201,27 +202,20 @@ export const SaleEditForm: React.FC<SaleEditFormProps> = ({ billId, onCancel, on
                   />
                 </TableCell>
                 <TableCell align="right">
-                  <input
-                    type="number"
+                  <NumberBox
                     data-qty
                     aria-label={`Quantity ${l.name}`}
-                    min={0.001}
-                    step="any"
-                    value={l.quantity || ''}
-                    onChange={(e) => dr.setLine(l.key, { quantity: parseFloat(e.target.value) || 0 })}
+                    value={l.quantity}
+                    blankZero
+                    onChange={(v) => dr.setLine(l.key, { quantity: v ?? 0 })}
                     className={`w-20 ${inputCls}`}
                   />
                 </TableCell>
                 <TableCell align="right">
-                  <input
-                    type="number"
+                  <NumberBox
                     aria-label={`Rate ${l.name}`}
-                    min={0}
-                    step="any"
-                    value={l.rate ?? ''}
-                    onChange={(e) =>
-                      dr.setLine(l.key, { rate: e.target.value === '' ? null : parseFloat(e.target.value) })
-                    }
+                    value={l.rate}
+                    onChange={(rate) => dr.setLine(l.key, { rate })}
                     className={`w-24 ${inputCls}`}
                   />
                 </TableCell>

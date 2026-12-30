@@ -11,6 +11,7 @@ import {
   PackagePlus,
   Boxes,
   Trash2,
+  Share2,
 } from 'lucide-react';
 import { api } from '@/api';
 import { errorMessage } from '@/api/errors';
@@ -21,6 +22,9 @@ import { ItemDeleteDialog } from '@/components/domain/ItemDeleteDialog';
 import type { Paginated } from '@/types/api';
 import { useGridKeyboardNav } from '@/hooks/useGridKeyboardNav';
 import { useLiveSearch, LIST_SEARCH_DEBOUNCE_MS } from '@/hooks/useLiveSearch';
+import { useRowSelection } from '@/hooks/useRowSelection';
+import { ItemSharePdfDialog } from '@/components/domain/ItemSharePdfDialog';
+import { consumeNavParam, peekNavParam } from '@/components/domain/navParams';
 import { StockAdjustmentModal } from '@/components/domain/StockAdjustmentModal';
 import { SetStockDialog } from '@/components/domain/SetStockDialog';
 import { BundleCreationModal } from '@/components/domain/BundleCreationModal';
@@ -35,13 +39,17 @@ import { Button } from '@/components/ui/Button';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table';
 
 const PAGE_SIZE = 50;
+/** The most the backend returns per page. */
+const SELECT_ALL_PAGE_SIZE = 200;
 const COLS = 9;
 
 const EMPTY_PAGE: Paginated<ItemSearchResult> = { items: [], total: 0, page: 1, limit: PAGE_SIZE };
 
 export const InventoryPage: React.FC = () => {
   const [page, setPage] = useState(1);
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  /** Arrived from the Dashboard's Share button: low stock only, already selecting. */
+  const [shareHandoff] = useState(() => peekNavParam('shareLowStock') === '1');
+  const [lowStockOnly, setLowStockOnly] = useState(shareHandoff);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   /** Rows saved inline since the last fetch (server response wins over the stale list row). */
   const [patched, setPatched] = useState<Map<number, ItemSearchResult>>(new Map());
@@ -57,6 +65,17 @@ export const InventoryPage: React.FC = () => {
   const [bundleItem, setBundleItem] = useState<ItemSearchResult | null>(null);
   const [detailsItem, setDetailsItem] = useState<ItemSearchResult | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const selection = useRowSelection<ItemSearchResult>((i) => i.itemId, { initialActive: shareHandoff });
+  const selecting = selection.active;
+  const [shareOpen, setShareOpen] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [selectAllError, setSelectAllError] = useState<string | null>(null);
+  /** Bumped to make a running "Select all matching" drop its result. */
+  const selectAllRun = useRef(0);
+
+  useEffect(() => {
+    consumeNavParam('shareLowStock'); // one-shot: the state above captured it
+  }, []);
 
   const live = useLiveSearch<Paginated<ItemSearchResult>>({
     initial: EMPTY_PAGE,
@@ -84,6 +103,50 @@ export const InventoryPage: React.FC = () => {
     setPatched(new Map());
   }, [results]);
 
+  // Selected rows take the newest data when their page is refetched or a row is saved.
+  const updateSelected = selection.update;
+  useEffect(() => {
+    updateSelected(results.items.map((i) => patched.get(i.itemId) ?? i));
+    // A saved row must not be overwritten by the older list row, hence `patched` is read above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [results, patched, updateSelected]);
+
+  const cancelSelectAll = useCallback(() => {
+    selectAllRun.current += 1;
+    setSelectingAll(false);
+    setSelectAllError(null);
+  }, []);
+  // The cleanup drops a running "Select all" when the search or filter changes, and on unmount.
+  useEffect(() => cancelSelectAll, [live.query, lowStockOnly, cancelSelectAll]);
+
+  const selectAllMatching = async () => {
+    const run = ++selectAllRun.current;
+    setSelectingAll(true);
+    setSelectAllError(null);
+    try {
+      const all: ItemSearchResult[] = [];
+      for (let p = 1; ; p++) {
+        const res = await api.getItemsCatalog({
+          category: null,
+          lowStockOnly: lowStockOnly || null,
+          search: resultsFor || null,
+          page: p,
+          limit: SELECT_ALL_PAGE_SIZE,
+        });
+        if (run !== selectAllRun.current) return;
+        all.push(...res.items);
+        if (res.items.length < SELECT_ALL_PAGE_SIZE || all.length >= res.total) break;
+      }
+      selection.add(all);
+    } catch (e) {
+      if (run !== selectAllRun.current) return;
+      setSelectAllError(errorMessage(e));
+    }
+    setSelectingAll(false);
+  };
+
+  const onPageSelected = items.filter((i) => selection.isSelected(i.itemId)).length;
+
   const patchRow = useCallback((row: ItemSearchResult) => {
     setPatched((prev) => new Map(prev).set(row.itemId, row));
   }, []);
@@ -104,31 +167,35 @@ export const InventoryPage: React.FC = () => {
   const pages = totalPages(total, PAGE_SIZE);
 
   const anyOverlayOpen =
-    drawerOpen || detailsItem !== null || adjustItem !== null || setStockItem !== null || importOpen || deletedOpen || purgeId !== null;
+    drawerOpen || detailsItem !== null || adjustItem !== null || setStockItem !== null || importOpen || deletedOpen || purgeId !== null || shareOpen;
   const nav = useGridKeyboardNav<ItemSearchResult>({
     items,
     getId: (i) => i.itemId,
     enabled: !anyOverlayOpen && !isLoading && !loadError,
-    onOpen: setDetailsItem,
-    onExpand: (item, open) =>
-      setExpanded((prev) => {
-        if (prev.has(item.itemId) === open) return prev;
-        const next = new Set(prev);
-        if (open) next.add(item.itemId);
-        else next.delete(item.itemId);
-        return next;
-      }),
+    onOpen: selecting ? selection.toggle : setDetailsItem,
+    onExpand: selecting
+      ? undefined
+      : (item, open) =>
+          setExpanded((prev) => {
+            if (prev.has(item.itemId) === open) return prev;
+            const next = new Set(prev);
+            if (open) next.add(item.itemId);
+            else next.delete(item.itemId);
+            return next;
+          }),
     onPage: (dir) => setPage((p) => Math.min(pages, Math.max(1, p + dir))),
     onLeaveTop: () => searchRef.current?.focus(),
-    letters: {
-      e: (item) => {
-        setEditingItem(item);
-        setDrawerOpen(true);
-      },
-      s: (item) => {
-        if (item.itemType !== 'SERVICE') setSetStockItem(item);
-      },
-    },
+    letters: selecting
+      ? { ' ': selection.toggle }
+      : {
+          e: (item) => {
+            setEditingItem(item);
+            setDrawerOpen(true);
+          },
+          s: (item) => {
+            if (item.itemType !== 'SERVICE') setSetStockItem(item);
+          },
+        },
   });
 
   // The drawer shows the freshest catalog row for the item being edited.
@@ -198,9 +265,23 @@ export const InventoryPage: React.FC = () => {
             Deleted items
           </Button>
 
+          {!selecting && (
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="select-items-button"
+              title="Pick items to save or share as PDF or image"
+              onClick={selection.start}
+              leftIcon={<Share2 className="h-3.5 w-3.5" />}
+            >
+              Share
+            </Button>
+          )}
+
           <Button
             variant="outline"
             size="sm"
+            disabled={selecting}
             onClick={() => setImportOpen(true)}
             leftIcon={<Upload className="h-3.5 w-3.5" />}
           >
@@ -210,6 +291,7 @@ export const InventoryPage: React.FC = () => {
           <Button
             variant="primary"
             size="sm"
+            disabled={selecting}
             onClick={() => {
               setEditingItem(null);
               setDrawerOpen(true);
@@ -234,12 +316,83 @@ export const InventoryPage: React.FC = () => {
         </div>
       )}
 
+      {selecting && (
+        <div
+          data-testid="selection-bar"
+          className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span>Choose items to share</span>
+            <span role="status" data-testid="selected-count" className="font-semibold">
+              {selection.count} selected
+            </span>
+            <Button
+              variant="outline"
+              size="xs"
+              isLoading={selectingAll}
+              disabled={total === 0 || fetching || live.query.trim() !== (resultsFor ?? '')}
+              onClick={() => void selectAllMatching()}
+            >
+              Select all {total} matching
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={selection.count === 0 && !selectingAll}
+              onClick={() => {
+                cancelSelectAll();
+                selection.clear();
+              }}
+            >
+              Clear
+            </Button>
+            {selectAllError && (
+              <span role="alert" className="text-rose-600 dark:text-rose-400">
+                Could not select all: {selectAllError}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                cancelSelectAll();
+                selection.stop();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button size="sm" disabled={selection.count === 0 || selectingAll} onClick={() => setShareOpen(true)}>
+              Share {selection.count} {selection.count === 1 ? 'item' : 'items'}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Catalog Table */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs flex-1 min-h-[240px] flex flex-col">
         <Table dense scroll="fill">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-8" />
+              <TableHead className="w-8 text-center">
+                {selecting && (
+                  <input
+                    type="checkbox"
+                    aria-label="Select all on this page"
+                    disabled={items.length === 0}
+                    checked={items.length > 0 && onPageSelected === items.length}
+                    ref={(el) => {
+                      if (el) el.indeterminate = onPageSelected > 0 && onPageSelected < items.length;
+                    }}
+                    onChange={() => {
+                      if (onPageSelected === items.length) selection.remove(items.map((i) => i.itemId));
+                      else selection.add(items);
+                    }}
+                    className="rounded cursor-pointer"
+                  />
+                )}
+              </TableHead>
               <TableHead>Item Name</TableHead>
               <TableHead>Base Unit</TableHead>
               <TableHead align="right">Current Stock</TableHead>
@@ -271,7 +424,7 @@ export const InventoryPage: React.FC = () => {
               </TableRow>
             ) : (
               items.map((item) => {
-                const isOpen = expanded.has(item.itemId);
+                const isOpen = !selecting && expanded.has(item.itemId);
                 const service = isService(item);
                 return (
                   <React.Fragment key={item.itemId}>
@@ -284,11 +437,20 @@ export const InventoryPage: React.FC = () => {
                       onClick={(e) => {
                         if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
                         nav.setActiveId(item.itemId);
-                        setDetailsItem(item);
+                        if (selecting) selection.toggle(item);
+                        else setDetailsItem(item);
                       }}
                     >
                       <TableCell className="text-center">
-                        {!service && (
+                        {selecting ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${item.name}`}
+                            checked={selection.isSelected(item.itemId)}
+                            onChange={() => selection.toggle(item)}
+                            className="rounded cursor-pointer"
+                          />
+                        ) : !service && (
                           <button
                             type="button"
                             aria-label={`${isOpen ? 'Hide' : 'Show'} lots for ${item.name}`}
@@ -326,7 +488,11 @@ export const InventoryPage: React.FC = () => {
                       </TableCell>
                       <TableCell className="text-center text-xs font-mono">{service ? '—' : item.bundles.length}</TableCell>
                       <TableCell className="text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                        {/* A disabled fieldset disables every row action while selecting. */}
+                        <fieldset
+                          disabled={selecting}
+                          className="flex min-w-0 items-center justify-center gap-1.5 disabled:opacity-40"
+                        >
                           <button
                             type="button"
                             aria-label={`Edit ${item.name}`}
@@ -372,7 +538,7 @@ export const InventoryPage: React.FC = () => {
                               <PackagePlus className="h-3.5 w-3.5" />
                             </button>
                           )}
-                        </div>
+                        </fieldset>
                       </TableCell>
                     </TableRow>
                     {isOpen && !service && (
@@ -493,6 +659,15 @@ export const InventoryPage: React.FC = () => {
       />
 
       <ImportItemsDialog isOpen={importOpen} onClose={() => setImportOpen(false)} onImported={refreshAll} />
+
+      {selecting && (
+        <ItemSharePdfDialog
+          isOpen={shareOpen}
+          onClose={() => setShareOpen(false)}
+          items={selection.rows}
+          lowStock={lowStockOnly}
+        />
+      )}
 
       {setStockItem && (
         <SetStockDialog

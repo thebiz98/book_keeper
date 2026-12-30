@@ -213,16 +213,21 @@ interface TextInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   autoSelectOnFocus?: boolean;         // When true, select() on focus for fast replacement
   prefixIcon?: React.ReactNode;
   suffixAction?: React.ReactNode;      // Clear button or hotkey badge
+  allowNegative?: boolean;             // type="number" only: a leading "-" can be typed. Default true (DD-101)
 }
 
 interface NumericInputProps extends Omit<TextInputProps, 'onChange'> {
   value: number;
   onChange: (val: number) => void;
+  onBlank?: (blank: boolean) => void;  // Blank is not 0: see below
   allowDecimals?: boolean;
   min?: number;
   max?: number;
 }
 ```
+* `TextInput type="number"` renders a text box with `inputMode="decimal"`, drops `min`, `max` and `step`, and filters what is typed or pasted through `src/lib/numberText.ts` (DD-101). `NumericInput` allows `-` only when it has no `min` or a negative one.
+* Without `onBlank`, a blank or lone `.` in a `NumericInput` sends 0, and leaving the box shows the minimum or 0. With `onBlank`, it calls `onBlank(true)` instead of `onChange`, and the box stays blank. A number calls `onBlank(false)`, then `onChange`. Leaving the box blank shows "Enter a number"; typing hides it. The caller holds the blank flag, blocks Save with it, and clears the flag when it resets the value. Used by `SetStockDialog`, `OpeningQtyEditModal` and `LotPriceEditModal` (DD-101).
+* **`NumberBox`** (`src/components/ui/NumberBox.tsx`): an unstyled text box for a value kept as a number, with the same filter. Props: the input attributes except `type`, plus `value: number | null`, `onChange(value: number | null)`, `blankZero?` (show 0 as empty) and `allowNegative?` (default false). It holds the typed text, so `0.` and `12.` survive. Used by `QuantityInput`, the bill edit tables and paid box, the New Purchase paid amount and added charge lines.
 
 #### 3. `Select` & `Combobox`
 ```typescript
@@ -334,6 +339,7 @@ interface QuantityInputProps {
 }
 ```
 * Displays live multiplier hint: `E.g., 2 Boxes × 10 = 20 PCS`.
+* The box is a `NumberBox`: blank means 0, which the caller refuses with its own message. There are no `min` or `allowDecimals` props (DD-101).
 
 #### 3. `StockStatusBadge`
 ```typescript
@@ -641,7 +647,7 @@ gantt
 
 
 ## Previews (DD-56, `refactor/backend-previews`)
-* **No business rule in the UI.** Money, payment status, settlement split, refund split, FIFO and stock all come from `preview_*` commands (LLD 17). The UI keeps format checks (empty, not a number), formatting and the mapping of stored rows to form rows.
+* **No business rule in the UI.** Money, payment status, settlement split, refund split, FIFO and stock all come from `preview_*` commands (LLD 17). The UI keeps format checks (empty, not a number), formatting and the mapping of stored rows to form rows. *(Amended 2026-12-30 by DD-101: also phone, tax ID and simple range checks.)*
 * **`usePreview<TIn, TOut>({ input, fetcher, debounceMs = 80, enabled })`** returns `{ data, errors, isLoading }`. Only the latest request applies (same guard as `useLiveSearch`), it survives a StrictMode remount, and a thrown `AppError` becomes `errors`. No ad-hoc `setTimeout` for previews.
 * **Screens:** New Sale / cart / `SaleSummaryModal` and sale edit (`preview_sale`, `sale_id` in edit); New Purchase and purchase edit (`preview_purchase`); `LotPriceEditModal` (`preview_lot_purchase_price`); `BatchSettlementForm` and `SettlementModal` lump sum (`preview_settlement_allocation`); `ReturnFormCustomer` / `ReturnFormVendor` (`preview_*_return`); `SetStockDialog` / `StockAdjustmentForm` (`preview_set_item_stock` / `preview_stock_adjustment`).
 * **Payment dialog:** shows `errors`; Enter is blocked while errors exist or a preview is pending.
@@ -853,5 +859,31 @@ All rules stay in the backend (DD-56): the UI renders preview and guard fields a
 
 ### Date order and UI rule moves (FR-59, DD-94, DD-97, H7)
 * `DATE_ORDER` errors land on the date field of the return, settle, bill edit and party forms (the backend `field`).
-* Rules moved to the backend: `itemForm` and `BundleCreationModal` show the backend's validation errors (no stricter local checks); `openBills.ts` no longer sorts (backend order); dues totals render backend sums; `NewPurchasePage` shows `costPerBaseUnit` from `preview_purchase`; `money.ts` `round2` matches Rust (shared vectors test).
+* Rules moved to the backend: `itemForm` and `BundleCreationModal` show the backend's validation errors (no stricter local checks; amended 2026-12-30 by DD-101: simple range checks are back); `openBills.ts` no longer sorts (backend order); dues totals render backend sums; `NewPurchasePage` shows `costPerBaseUnit` from `preview_purchase`; `money.ts` `round2` matches Rust (shared vectors test).
 * **Tests (Vitest).** `DATE_ORDER` on the date field; `money.test.ts` vectors.
+
+## Save or share as PDF / image (FR-61, DD-100, `feat/share-pdf`)
+* **Documents** (`src/components/print/`): `ItemListDocument` and `LedgerDocument` with a common `ShopBand`, styled by `.print-sheet` / `.print-grid` in `src/index.css` (page numbers, repeated table header). `printHost` owns `#print-root` for these and `usePrintBill`; it is held while a file is being written.
+* **`src/api/sharePdf.ts`:** `exportToFile` (save dialog, then `export_document`; `ExportConflictError` for the Replace retry), `exportAndShare` (share folder, then `share_files`), `exportFileName`. One export at a time. Browser mode calls `window.print()`.
+* **`useRowSelection`:** select mode and an id → row map, so a selection survives paging, search and filters.
+* **Dialogs:** `SharePdfDialog` (format PDF / Image, Save, Share, Show in folder, Replace confirm). `ItemSharePdfDialog` wraps it with the optional columns and "Add required quantity" (on by default under the low stock filter; services get none).
+* **Inventory:** **Share** shows checkboxes, nothing ticked, and a selection bar ("Choose items to share", Select all N matching, Clear, Cancel, Share N items); row actions, Import and New item are disabled; Enter / Space toggle a row.
+* **Dashboard → Inventory:** the low stock card's **Share** sends the one-shot nav param `shareLowStock` (low stock filter on, share mode).
+* **`PartyLedgerDrawer`:** **Share** adds checkboxes, every entry ticked, and a footer bar ("Choose entries to share", Select all, Clear, Cancel, Share N entries); settlement edit / delete are disabled. Entries have no id, so they are selected by position; the selection is dropped when the ledger reloads, the party changes or the drawer closes.
+* **Parties list:** the **Share ledger** icon on a row opens the drawer with `startSharing`, which starts share mode once per opening (not when the ledger has no entries).
+* **Parties list, opening a ledger:** clicking a row, or arrow keys and Enter, opens the party's ledger. The row icons keep their own actions.
+
+## Field errors and contact checks (FR-62, DD-101)
+* **`useFieldErrors<K>(problems, { immediate })`** (`src/hooks/useFieldErrors.ts`). The form computes `problems` (field → message or null) from its current values on every render.
+  * Returns `error(key)`, `onBlur(key)`, `changed(key?, ...linked)`, `setServerError(key, message)`, `formError`, `setFormError`, `submit()`, `reset()` and `formRef`.
+  * `error(key)` is the backend error if there is one, else the problem once shown: after an edit and a blur, after `submit`, or while the key is in `immediate` (used when `phoneCannotRecover`).
+  * `changed` runs on every edit: it hides the problem of `key` until the next blur or `submit`, and drops the backend errors of `key` and `linked`, and the form message. `changed()` marks no field.
+  * `submit()` returns false when there is a problem, shows every problem and focuses the first `aria-invalid` element inside `formRef`.
+  * `onBlur` does nothing when focus moves into `[data-form-actions]` or `[data-modal-close]`.
+  * `reset()` runs when a form opens or switches record.
+* **Number boxes** (DD-101): every number box is a text box with the shared filter in `src/lib/numberText.ts` (`cleanNumberText`, `parseNumberText`), so there is no unreadable-number state. A lone `-` or `.` is left to the form problems. See `TextInput` and `NumberBox` above.
+* **Used by:** the party dialog (`PartiesPage`), `PartySelector` inline create, the Shop Profile (`SettingsPage`), `ItemEditDrawer`, `ItemQuickCreateModal`, `BundleCreationModal`, `ChargeTypeQuickCreateModal`, `ExpenseForm`, `SettlementModal` and `StockAdjustmentForm`.
+* **Messages without the hook** clear on any edit: New Sale, New Purchase, the return forms, `BatchSettlementForm`, `LotPriceEditModal`, `OpeningQtyEditModal`, `SetStockDialog`, `SettlementEditModal`.
+* **Contact checks:** `src/lib/contactRules.ts` (`phoneProblem`, `phoneCannotRecover`, `taxIdProblem`). The saved value a form opened with is passed in, so an unchanged one is not checked. The Shop Profile upper-cases the tax ID as typed.
+* **Base unit lock:** `ItemEditDrawer` shows the backend's reason as a note under the locked box.
+* **Guard:** `components/numberBoxes.test.tsx` fails if any source file renders a raw `<input type="number">`.

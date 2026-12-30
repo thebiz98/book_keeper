@@ -332,7 +332,7 @@ fn parties_header_and_row_errors() {
 fn parties_dry_run_then_execute_creates_parties_and_opening_bills() {
     let e = env();
     let f = party_csv(&[
-        "Ravi Traders,CUSTOMER,98765,Wholesale,5000,2026-10-01".into(),
+        "Ravi Traders,CUSTOMER,9876543210,Wholesale,5000,2026-10-01".into(),
         "Ravi Traders,VENDOR,,,300,".into(),
         "Cash Guy,customer,,,0,2026-10-01".into(),
     ]);
@@ -347,7 +347,7 @@ fn parties_dry_run_then_execute_creates_parties_and_opening_bills() {
     assert_eq!((sum.created, sum.updated, sum.skipped), (3, 0, 0));
     let dir = e.parties.list_parties(Some(PartyType::Customer), Some(true)).unwrap();
     let ravi = dir.iter().find(|p| p.party.name == "Ravi Traders").unwrap();
-    assert_eq!(ravi.party.phone.as_deref(), Some("98765"));
+    assert_eq!(ravi.party.phone.as_deref(), Some("9876543210"));
     assert_eq!(ravi.outstanding_balance, 5000.0);
     let ob = e.parties.get_party(ravi.party.id).unwrap().opening_balance.unwrap();
     assert_eq!((ob.amount, ob.as_of_date.as_str()), (5000.0, "2026-10-01"));
@@ -368,7 +368,7 @@ fn parties_strategy_skip_and_update_and_below_settled() {
         .parties
         .create_party(CreatePartyPayload {
             name: "Ravi".into(),
-            phone: Some("111".into()),
+            phone: Some("9111111111".into()),
             party_type: PartyType::Customer,
             notes: Some("old".into()),
             opening_balance: Some(OpeningBalanceInput { amount: 1000.0, as_of_date: "2026-09-01".into() }),
@@ -378,14 +378,14 @@ fn parties_strategy_skip_and_update_and_below_settled() {
     acct.settle_bill_payment(settle_payload(id, TransactionType::Sale, None, 600.0)).unwrap();
 
     // Skip: the existing party is untouched and the dry run does not complain about the balance.
-    let low = party_csv(&["RAVI,Customer,222,,500,".into(), "Fresh,VENDOR,,,,".into()]);
+    let low = party_csv(&["RAVI,Customer,9222222222,,500,".into(), "Fresh,VENDOR,,,,".into()]);
     let rep = e.rec.validate_parties_import(&low, ConflictStrategy::Skip).unwrap();
     assert!(rep.rows_with_errors.is_empty(), "{rep:?}");
     assert_eq!(rep.duplicates.len(), 1);
     assert!(rep.warnings.iter().any(|w| w.message.contains("skipped")));
     let sum = e.rec.execute_parties_import(&low, ConflictStrategy::Skip).unwrap();
     assert_eq!((sum.created, sum.skipped), (1, 1));
-    assert_eq!(e.parties.get_party(id).unwrap().phone.as_deref(), Some("111"));
+    assert_eq!(e.parties.get_party(id).unwrap().phone.as_deref(), Some("9111111111"));
 
     // Update: 500 is below the 600 already settled -> the party service's message, as a row error.
     let rep = e.rec.validate_parties_import(&low, ConflictStrategy::Overwrite).unwrap();
@@ -395,15 +395,50 @@ fn parties_strategy_skip_and_update_and_below_settled() {
     assert_eq!(e.total_rows(), before);
 
     // Update with a valid amount: phone and notes change when given, balance recomputes.
-    let ok = party_csv(&["Ravi,CUSTOMER,222,,800,2026-09-15".into()]);
+    let ok = party_csv(&["Ravi,CUSTOMER,9222222222,,800,2026-09-15".into()]);
     let sum = e.rec.execute_parties_import(&ok, ConflictStrategy::Overwrite).unwrap();
     assert_eq!((sum.created, sum.updated), (0, 1));
     let p = e.parties.get_party(id).unwrap();
-    assert_eq!((p.phone.as_deref(), p.notes.as_deref()), (Some("222"), Some("old")));
+    assert_eq!((p.phone.as_deref(), p.notes.as_deref()), (Some("9222222222"), Some("old")));
     let ob = p.opening_balance.unwrap();
     assert_eq!((ob.amount, ob.settled_amount, ob.as_of_date.as_str()), (800.0, 600.0, "2026-09-15"));
     // AddStock is not a party strategy.
     assert!(e.rec.execute_parties_import(&ok, ConflictStrategy::AddStock).is_err());
+}
+
+#[test]
+fn parties_invalid_phone_is_a_row_error_under_every_strategy() {
+    let e = env();
+    e.rec.execute_parties_import(&party_csv(&["Old,CUSTOMER,,,,".into()]), ConflictStrategy::Skip).unwrap();
+    let before = e.total_rows();
+    let f = party_csv(&["Good,CUSTOMER,9876543210,,,".into(), "Old,CUSTOMER,98765,,,".into()]);
+    for strategy in [ConflictStrategy::Skip, ConflictStrategy::Overwrite] {
+        let rep = e.rec.validate_parties_import(&f, strategy).unwrap();
+        assert!(has_error(&rep, "Phone", "Enter a 10-digit mobile number"), "{rep:?}");
+        assert_eq!(rep.rows_with_errors.len(), 1);
+        assert!(e.rec.execute_parties_import(&f, strategy).is_err());
+        assert_eq!(e.total_rows(), before);
+    }
+}
+
+#[test]
+fn parties_xlsx_numeric_phone_reads_as_plain_digits() {
+    use rust_xlsxwriter::Workbook;
+    let e = env();
+    let mut wb = Workbook::new();
+    let sheet = wb.add_worksheet();
+    for (col, h) in PARTY_HEADER.split(',').enumerate() {
+        sheet.write_string(0, col as u16, h).unwrap();
+    }
+    sheet.write_string(1, 0, "Numeric").unwrap();
+    sheet.write_string(1, 1, "CUSTOMER").unwrap();
+    sheet.write_number(1, 2, 9876543210.0).unwrap();
+    let p = common::temp_file("rec", "xlsx");
+    wb.save(&p).unwrap();
+    let sum = e.rec.execute_parties_import(p.to_str().unwrap(), ConflictStrategy::Skip).unwrap();
+    assert_eq!(sum.created, 1);
+    let rows = e.parties.list_parties(None, Some(true)).unwrap();
+    assert_eq!(rows[0].party.phone.as_deref(), Some("9876543210"));
 }
 
 #[test]

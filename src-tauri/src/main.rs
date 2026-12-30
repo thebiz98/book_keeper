@@ -159,6 +159,8 @@ fn main() {
             expense_controller::update_expense,
             expense_controller::delete_expense,
             expense_controller::list_expenses,
+            share_controller::export_document,
+            share_controller::share_files,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

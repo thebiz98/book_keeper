@@ -6,6 +6,7 @@ import { validChargeAmount, type BillChargeLine } from '@/lib/billMath';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/Button';
 import { TextInput } from '../ui/TextInput';
+import { NumberBox } from '../ui/NumberBox';
 import { ChargeTypeTypeahead } from './ChargeTypeTypeahead';
 import { ChargeTypeQuickCreateModal } from './ChargeTypeQuickCreateModal';
 
@@ -38,6 +39,28 @@ const Badge: React.FC<{ effect: 'CHARGE' | 'DISCOUNT' }> = ({ effect }) => (
     {effect === 'CHARGE' ? '+' : '−'}
   </span>
 );
+
+/** Amount of an added line: applied on blur or Enter; a refused or blank value restores the old one. */
+const LineAmountBox: React.FC<{
+  line: BillChargeLine;
+  onUpdateAmount: (key: number, amount: number) => boolean;
+}> = ({ line, onUpdateAmount }) => {
+  const [typed, setTyped] = useState<number | null>(line.amount);
+  return (
+    <NumberBox
+      aria-label={`${line.name} amount`}
+      value={typed}
+      onChange={setTyped}
+      className="w-28 rounded border border-slate-300 dark:border-slate-600 bg-transparent px-2 py-0.5 text-right font-mono text-sm"
+      onBlur={() => {
+        if (typed === null || (typed !== line.amount && !onUpdateAmount(line.key, typed))) setTyped(line.amount);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+    />
+  );
+};
 
 /**
  * "Charges & Discounts" strip of the sale and purchase screens (FR-19). Alt+X opens the entry row:
@@ -218,22 +241,7 @@ export const BillChargesPanel = forwardRef<BillChargesPanelHandle, BillChargesPa
               >
                 <Badge effect={l.effect} />
                 <span className="flex-1">{l.name}</span>
-                <input
-                  aria-label={`${l.name} amount`}
-                  type="number"
-                  min={0}
-                  step="any"
-                  defaultValue={l.amount}
-                  key={`${l.key}-${l.amount}`}
-                  className="w-28 rounded border border-slate-300 dark:border-slate-600 bg-transparent px-2 py-0.5 text-right font-mono text-sm"
-                  onBlur={(e) => {
-                    const n = Number(e.target.value);
-                    if (n !== l.amount && !onUpdateAmount(l.key, n)) e.target.value = String(l.amount);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  }}
-                />
+                <LineAmountBox key={`${l.key}-${l.amount}`} line={l} onUpdateAmount={onUpdateAmount} />
                 <button
                   type="button"
                   aria-label={`Remove ${l.name}`}

@@ -24,6 +24,8 @@ export interface OpeningQtyEditModalProps {
  */
 export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, baseUnit, onClose, onSaved }) => {
   const [qty, setQty] = useState(0);
+  /** A cleared box is not 0: nothing is previewed or saved until a number is typed. */
+  const [blank, setBlank] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lotId = lot?.purchaseItemId ?? null;
@@ -31,16 +33,20 @@ export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, b
   useEffect(() => {
     if (!lot) return;
     setQty(lot.quantity);
+    setBlank(false);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lotId]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [qty, blank]);
+
   /** Format check only: a number, 0 or more. */
   const problem = !Number.isFinite(qty) || qty < 0 ? 'Quantity must be 0 or more' : null;
   const previewInput = useMemo<UpdateOpeningQuantityPayload | null>(
-    () => (lot && !problem ? { purchaseItemId: lot.purchaseItemId, quantity: qty } : null),
+    () => (lot && !blank && !problem ? { purchaseItemId: lot.purchaseItemId, quantity: qty } : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lotId, qty, problem]
+    [lotId, qty, blank, problem]
   );
   const preview = usePreview<UpdateOpeningQuantityPayload, OpeningQuantityResult>({
     input: previewInput,
@@ -55,7 +61,7 @@ export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, b
     if (result) setFloor(result.consumed);
   }, [result]);
   const changed = result != null && result.newQuantity !== result.oldQuantity;
-  const canSave = !problem && !preview.isLoading && result != null && preview.errors.length === 0 && changed;
+  const canSave = !blank && !problem && !preview.isLoading && result != null && preview.errors.length === 0 && changed;
 
   const save = async () => {
     if (!lot || !canSave || saving) return;
@@ -103,7 +109,16 @@ export const OpeningQtyEditModal: React.FC<OpeningQtyEditModalProps> = ({ lot, b
               </div>
             </div>
           </div>
-          <NumericInput label={`New opening quantity (${baseUnit}) *`} aria-label="Opening quantity" value={qty} onChange={setQty} min={0} autoFocus />
+          <NumericInput
+            key={lotId}
+            label={`New opening quantity (${baseUnit}) *`}
+            aria-label="Opening quantity"
+            value={qty}
+            onChange={setQty}
+            onBlank={setBlank}
+            min={0}
+            autoFocus
+          />
           {preview.errors.length === 0 && result && changed && (
             <div className="text-xs rounded-md border border-slate-200 dark:border-slate-800 p-3 flex flex-col gap-1" data-testid="opening-preview">
               <div className="flex justify-between">

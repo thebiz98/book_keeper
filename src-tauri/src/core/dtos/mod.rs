@@ -13,6 +13,7 @@ pub mod purchase_dto;
 pub mod report_dto;
 pub mod return_dto;
 pub mod sale_dto;
+pub mod share_dto;
 
 pub use adjustment_dto::{
     AdjustmentItemPayload, AdjustmentListRow, AdjustmentUndoGuard, AdjustmentUndoReason, OpeningQuantityResult, SetItemStockPayload, UpdateOpeningQuantityPayload, SetItemStockResult, SetStockMode, SetStockOption, StockAdjustmentPayload, StockAdjustmentResult, UndoableWriteoff,
@@ -69,3 +70,4 @@ pub use sale_dto::{
     CreateSaleItemPayload, CreateSalePayload, SaleDetailView, SaleItemDetail, SaleSummaryResponse,
     PaymentStatusFilter, SaleHistoryRow, SalesHistoryFilter, SalesHistoryPage, SalesHistoryTotals, BillProfitParts, ProfitSummary,
 };
+pub use share_dto::ExportFormat;

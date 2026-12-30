@@ -29,6 +29,7 @@ const VENDOR: i64 = 2;
 const MSG: &str = "Date cannot be in the future";
 
 struct Env {
+    #[allow(dead_code)] // keeps the temp database alive
     db: TestDb,
     inv: Inv,
     sales: SaleServiceImpl<Inv, PaymentServiceImpl>,

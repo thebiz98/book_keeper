@@ -1,4 +1,5 @@
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+import { typeKeys } from '../components/typeKeys';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render } from '../testUtils';
 import { SetStockDialog } from '@/components/domain/SetStockDialog';
@@ -40,7 +41,7 @@ const open = async (extra: Record<string, unknown> = {}, item = ITEM) => {
   return { api, onClose, onDone };
 };
 
-const nums = () => document.querySelectorAll('input[type="number"]');
+const nums = () => document.querySelectorAll('input[inputmode="decimal"]');
 const preview = () => document.querySelector('[data-testid="set-stock-preview"]')!.textContent ?? '';
 
 describe('SetStockDialog', () => {
@@ -69,6 +70,16 @@ describe('SetStockDialog', () => {
     });
     expect(document.querySelector('[data-testid="set-stock-result"]')!.textContent).toContain('15');
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('"5e" counts 5; an unreadable character never turns the count into 0', async () => {
+    const { api } = await open();
+    typeKeys(nums()[0] as HTMLInputElement, '5e');
+    await settle();
+    expect((nums()[0] as HTMLInputElement).value).toBe('5');
+    click(buttonByText('Save stock'));
+    await flush();
+    expect(api.setItemStock.mock.calls[0][0]).toMatchObject({ countedQuantity: 5 });
   });
 
   it('a typed unit cost is sent', async () => {

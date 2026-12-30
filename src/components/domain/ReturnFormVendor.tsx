@@ -111,6 +111,9 @@ export const ReturnFormVendor: React.FC<ReturnFormVendorProps> = ({ initialBillI
     }
   }, [initialBillId, loadBill]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [mode, billLines, lines, detail, vendor, date, reason, notes]);
+
   const patchBill = (i: number, qty: number) => setBillLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, qty } : l)));
   const patchLine = (key: number, p: Partial<VendorLine>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));

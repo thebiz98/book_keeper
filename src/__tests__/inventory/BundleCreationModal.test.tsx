@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '../testUtils';
-import { byText, click, flush, installApi, key, typeInto } from './testHelpers';
+import { byText, click, flush, installApi, key, typeInto, inputByLabel } from './testHelpers';
 import { BundleCreationModal } from '@/components/domain/BundleCreationModal';
 
 const suggestions = [
@@ -25,7 +25,7 @@ function mount(over: Record<string, unknown> = {}, props: Record<string, unknown
 }
 
 const nameInput = (c: HTMLElement) => c.querySelector('input[placeholder^="e.g. Box"]') as HTMLInputElement;
-const multInput = (c: HTMLElement) => c.querySelector('input[type="number"][min="2"]') as HTMLInputElement;
+const multInput = (c: HTMLElement) => inputByLabel(c, /Multiplier/);
 
 describe('BundleCreationModal', () => {
   it('filters dynamic suggestions as the user types and fills name + multiplier, focusing price', async () => {
@@ -44,19 +44,15 @@ describe('BundleCreationModal', () => {
     expect(document.querySelector(`label[for="${active.id}"]`)?.textContent).toContain('Bundle Sale Price');
   });
 
-  it('multiplier range is the backend rule (DD-56): sent as typed, its refusal shows on the field', async () => {
-    const { container, api } = mount({
-      createBundle: vi.fn().mockRejectedValue({
-        type: 'ValidationError',
-        details: { field: 'units_per_bundle', message: 'Units per bundle must be greater than 1' },
-      }),
-    });
+  it('a multiplier of 1 warns on the field and is not sent', async () => {
+    const { container, api } = mount();
     await flush(60);
     typeInto(nameInput(container), 'Single');
     typeInto(multInput(container), '1');
     click(byText(container, 'button', /Create Bundle/));
     await flush();
-    expect(api.createBundle).toHaveBeenCalledWith(expect.objectContaining({ unitsPerBundle: 1 }));
+    expect(api.createBundle).not.toHaveBeenCalled();
+    expect(multInput(container).getAttribute('aria-invalid')).toBe('true');
     expect(container.textContent).toContain('Units per bundle must be greater than 1');
   });
 
@@ -65,7 +61,7 @@ describe('BundleCreationModal', () => {
     await flush(60);
     typeInto(nameInput(container), 'Box');
     typeInto(multInput(container), '50');
-    const nums = container.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const nums = container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]');
     typeInto(nums[1], '70');
     typeInto(nums[2], '80');
     typeInto(container.querySelector('input[placeholder^="Scan outer"]') as HTMLInputElement, ' 123 ');

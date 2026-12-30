@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface TextInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -9,6 +10,8 @@ export interface TextInputProps extends React.InputHTMLAttributes<HTMLInputEleme
   prefixIcon?: React.ReactNode;
   suffixAction?: React.ReactNode;
   onClear?: () => void;
+  /** type="number" only: whether a leading "-" can be typed. */
+  allowNegative?: boolean;
 }
 
 export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
@@ -22,6 +25,14 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
       suffixAction,
       onClear,
       onFocus,
+      onBlur,
+      onChange,
+      type,
+      allowNegative = true,
+      inputMode,
+      min,
+      max,
+      step,
       id,
       value,
       ...props
@@ -30,6 +41,19 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
   ) => {
     const generatedId = React.useId();
     const inputId = id || generatedId;
+
+    // Not the browser's number box: that reports "" for text like "5e", which reads as empty.
+    const isNumber = type === 'number';
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (isNumber) {
+        const raw = e.target.value;
+        const cleaned = cleanNumberText(raw, allowNegative, String(value ?? ''));
+        // Refused: the controlled value puts the old text back.
+        if (cleaned === null) return;
+        if (cleaned !== raw) e.target.value = cleaned;
+      }
+      onChange?.(e);
+    };
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
       if (autoSelectOnFocus) {
@@ -57,10 +81,17 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
           <input
             ref={ref}
             id={inputId}
+            type={isNumber ? 'text' : type}
+            inputMode={inputMode ?? (isNumber ? 'decimal' : undefined)}
+            min={isNumber ? undefined : min}
+            max={isNumber ? undefined : max}
+            step={isNumber ? undefined : step}
             value={value}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${inputId}-error` : undefined}
             onFocus={handleFocus}
+            onBlur={onBlur}
+            onChange={handleChange}
             className={cn(
               'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm px-3 py-1.5 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:bg-slate-50 dark:disabled:bg-slate-800 transition-colors',
               prefixIcon ? 'pl-8' : '',

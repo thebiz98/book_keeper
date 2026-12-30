@@ -1,5 +1,6 @@
 pub mod clock;
 pub mod constants;
+pub mod contact_rules;
 pub mod dtos;
 pub mod entities;
 pub mod error;

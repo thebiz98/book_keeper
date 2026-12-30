@@ -4,6 +4,7 @@ import { api } from '@/api';
 import { usePreview } from '@/hooks/usePreview';
 import type { ItemSearchResult, ServiceComponentInput, ServiceCostPreview } from '@/types';
 import { ItemSearchTypeahead } from './ItemSearchTypeahead';
+import { TextInput } from '../ui/TextInput';
 
 /** One editable row of a service's component list (FR-36). `qty` is the raw text the user typed. */
 export interface ComponentRow {
@@ -28,6 +29,8 @@ export interface ServiceComponentsEditorProps {
   serviceCost: string;
   /** The service being edited (cannot be its own component). */
   serviceItemId?: number;
+  /** Shown under the rows whose quantity is not a number. */
+  qtyError?: string;
 }
 
 const money = (n: number) => `₹${n.toFixed(2)}`;
@@ -42,6 +45,7 @@ export const ServiceComponentsEditor: React.FC<ServiceComponentsEditorProps> = (
   onChange,
   serviceCost,
   serviceItemId,
+  qtyError,
 }) => {
   const [hint, setHint] = useState<string | null>(null);
 
@@ -80,16 +84,19 @@ export const ServiceComponentsEditor: React.FC<ServiceComponentsEditorProps> = (
           {rows.map((r) => (
             <li key={r.itemId} data-testid="component-row" className="flex items-center gap-2 text-sm">
               <span className="flex-1 truncate font-medium">{r.name}</span>
-              <input
-                aria-label={`Quantity of ${r.name} per unit`}
-                data-testid="component-qty"
-                type="number"
-                min={0}
-                step="any"
-                value={r.qty}
-                onChange={(e) => onChange(rows.map((x) => (x.itemId === r.itemId ? { ...x, qty: e.target.value } : x)))}
-                className="w-24 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-right font-mono text-sm"
-              />
+              <div className="w-24">
+                <TextInput
+                  aria-label={`Quantity of ${r.name} per unit`}
+                  data-testid="component-qty"
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={r.qty}
+                  onChange={(e) => onChange(rows.map((x) => (x.itemId === r.itemId ? { ...x, qty: e.target.value } : x)))}
+                  className="px-2 py-1 text-right font-mono"
+                  error={Number.isNaN(Number(r.qty)) ? qtyError : undefined}
+                />
+              </div>
               <span className="w-14 text-xs text-slate-500">{r.baseUnit}</span>
               <button
                 type="button"

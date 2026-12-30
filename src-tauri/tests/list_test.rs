@@ -73,6 +73,7 @@ fn put_sale(db: &TestDb, id: i64, party: Option<(i64, &str)>, total: f64, paid: 
     tx.commit().unwrap();
 }
 
+#[allow(clippy::too_many_arguments)]
 fn put_purchase(db: &TestDb, id: i64, source: LotSource, party: Option<(i64, &str)>, inv_ref: Option<&str>, total: f64, paid: f64, date: &str) {
     let mut tx = db.begin_transaction().unwrap();
     let code = match source {

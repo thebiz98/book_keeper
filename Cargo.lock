@@ -354,6 +354,9 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "uuid",
+ "webview2-com",
+ "windows",
+ "windows-collections",
  "zip 2.6.1",
 ]
 

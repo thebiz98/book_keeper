@@ -13,6 +13,7 @@ import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { PartySelector } from './PartySelector';
 import { BillTotalsSummary } from './BillTotalsSummary';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface SalePaymentValues {
   paymentStatus: PaymentStatus;
@@ -352,8 +353,9 @@ export const SaleSummaryModal: React.FC<SaleSummaryModalProps> = ({
                 value={cashStr}
                 onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => {
-                  if (/^\d*\.?\d*$/.test(e.target.value)) {
-                    setCashStr(e.target.value);
+                  const text = cleanNumberText(e.target.value, false);
+                  if (text !== null) {
+                    setCashStr(text);
                     setCashTouched(true);
                     setError(null);
                   }

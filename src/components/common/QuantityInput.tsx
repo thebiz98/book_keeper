@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { cn } from '@/lib/utils';
+import { NumberBox } from '../ui/NumberBox';
 
 export interface QuantityInputProps {
   quantity: number;
@@ -10,9 +11,6 @@ export interface QuantityInputProps {
   maxStock?: number;
   className?: string;
   disabled?: boolean;
-  min?: number;
-  /** Fractional quantities (e.g. 2.5 KG). Default true. */
-  allowDecimals?: boolean;
   /** The caller shows the bundle conversion line itself (e.g. in a fixed helper slot). */
   hideConversion?: boolean;
   id?: string;
@@ -28,42 +26,24 @@ export const QuantityInput: React.FC<QuantityInputProps> = ({
   maxStock,
   className,
   disabled = false,
-  min = 1,
-  allowDecimals = true,
   hideConversion = false,
   id,
   'aria-label': ariaLabel,
 }) => {
   const isBundle = unitsPerBundle > 1 && bundleName;
   const totalBaseUnits = Math.round(quantity * unitsPerBundle * 1e6) / 1e6;
-  const [text, setText] = useState(String(quantity));
-  useEffect(() => {
-    setText((prev) => (parseFloat(prev) === quantity ? prev : String(quantity)));
-  }, [quantity]);
   const isExceedingStock = maxStock !== undefined && totalBaseUnits > maxStock;
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    setText(raw);
-    const val = allowDecimals ? parseFloat(raw) : parseInt(raw, 10);
-    if (isNaN(val)) {
-      onChange(min);
-      return;
-    }
-    onChange(Math.max(min, val));
-  };
 
   return (
     <div className={cn('flex flex-col gap-0.5', className)}>
       <div className="relative flex items-center">
-        <input
+        <NumberBox
           id={id}
           aria-label={ariaLabel}
-          type="number"
-          min={min}
-          step={allowDecimals ? 'any' : 1}
-          value={text}
-          onChange={handleChange}
+          value={quantity}
+          blankZero
+          // A blank box is 0, which the caller refuses with its own message.
+          onChange={(v) => onChange(v ?? 0)}
           disabled={disabled}
           className={cn(
             'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm px-3 py-1.5 pr-14 tabular-nums font-mono text-right focus:outline-none focus:ring-2 focus:ring-blue-500',

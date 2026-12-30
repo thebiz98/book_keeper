@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { api, errorMessage } from '@/api';
 import type { ExpenseType } from '@/types';
 import { useEscapeLayer } from '@/hooks/useHotkeys';
@@ -13,6 +13,8 @@ export interface ExpenseTypeFieldProps {
   onPicked?: () => void;
   autoFocus?: boolean;
   inputRef?: React.MutableRefObject<HTMLInputElement | null>;
+  /** The form's "type required" message. */
+  invalidMessage?: string;
 }
 
 /**
@@ -26,7 +28,9 @@ export const ExpenseTypeField: React.FC<ExpenseTypeFieldProps> = ({
   onPicked,
   autoFocus,
   inputRef,
+  invalidMessage,
 }) => {
+  const errorId = useId();
   const [creating, setCreating] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,8 +88,14 @@ export const ExpenseTypeField: React.FC<ExpenseTypeFieldProps> = ({
         placeholder="Search or create a type..."
         autoFocus={autoFocus}
         inputRef={typeRef}
+        errorId={invalidMessage ? errorId : undefined}
         disabled={creating !== null}
       />
+      {invalidMessage && (
+        <p id={errorId} role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+          {invalidMessage}
+        </p>
+      )}
       {creating !== null ? (
         <div
           data-testid="expense-type-create"
@@ -98,7 +108,10 @@ export const ExpenseTypeField: React.FC<ExpenseTypeFieldProps> = ({
             data-testid="expense-type-name"
             autoFocus
             value={creating}
-            onChange={(e) => setCreating(e.target.value)}
+            onChange={(e) => {
+              setError(null);
+              setCreating(e.target.value);
+            }}
             error={error ?? undefined}
           />
           <FormActions

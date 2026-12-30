@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ShoppingCart, Truck, BookOpen, Wallet, SlidersHorizontal, AlertTriangle, ArrowUpRight } from 'lucide-react';
+import { ShoppingCart, Truck, BookOpen, Wallet, SlidersHorizontal, AlertTriangle, ArrowUpRight, Share2 } from 'lucide-react';
 import { api, errorMessage } from '@/api';
 import type { DashboardMetrics, LowStockItem, RecentTransaction } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
@@ -191,9 +191,24 @@ export const DashboardPage: React.FC = () => {
               </h2>
             </div>
             {low && (
-              <span data-testid="low-count" className="text-[10px] font-mono text-amber-600 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded font-bold">
-                {low.length}
-              </span>
+              <div className="flex items-center gap-2">
+                {low.length > 0 && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    data-testid="share-low-stock"
+                    aria-label="Share low stock list"
+                    title="Pick items on Inventory and share them"
+                    onClick={() => navigateWithParam('inventory', 'shareLowStock', '1')}
+                    leftIcon={<Share2 className="h-3 w-3" />}
+                  >
+                    Share
+                  </Button>
+                )}
+                <span data-testid="low-count" className="text-[10px] font-mono text-amber-600 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded font-bold">
+                  {low.length}
+                </span>
+              </div>
             )}
           </div>
           {base?.lowStock.error ? (

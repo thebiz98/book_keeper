@@ -66,6 +66,7 @@ fn comps(c: &[(i64, f64)]) -> Vec<ServiceComponentInput> {
     c.iter().map(|&(i, q)| ServiceComponentInput { component_item_id: i, quantity_per_unit: q }).collect()
 }
 
+#[allow(clippy::type_complexity)]
 fn update(name: &str, service: Option<(Option<f64>, &[(i64, f64)])>) -> UpdateItemPayload {
     UpdateItemPayload {
         name: name.into(), category: None, barcode: None, base_unit: "PCS".into(), mrp: None,

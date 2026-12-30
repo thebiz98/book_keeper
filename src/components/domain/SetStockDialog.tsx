@@ -66,6 +66,9 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
   const [date, setDate] = useState(todayLocal());
   /** Typed unit cost; null = not typed, the backend uses its default cost. A typed 0 is a real cost (S4). */
   const [typedCost, setTypedCost] = useState<number | null>(null);
+  /** A cleared box is not 0: nothing is previewed or saved until a number is typed. */
+  const [countBlank, setCountBlank] = useState(false);
+  const [costBlank, setCostBlank] = useState(false);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,15 +88,22 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
     setResult(null);
     setTypedCost(null);
     setPicked(null);
+    setCountBlank(false);
+    setCostBlank(false);
   }, [isOpen, item.itemId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new count can change the direction and the paths, so the user picks again.
   useEffect(() => setPicked(null), [counted, mode]);
 
+  // A refusal is about the values as they were: any edit drops it.
+  useEffect(() => setError(null), [mode, counted, addQty, date, typedCost, notes, picked, countBlank, costBlank]);
+
   const noteVal = notes.trim() || null;
   const input = useMemo<StockInput | null>(() => {
-    if (!isOpen || !date) return null;
+    // costBlank is only ever true while the unit cost box is shown.
+    if (!isOpen || !date || costBlank) return null;
     if (mode === 'SET') {
+      if (countBlank) return null;
       return {
         mode,
         payload: { itemId: item.itemId, countedQuantity: counted, unitCost: typedCost, adjustmentDate: date, notes: noteVal, mode: picked },
@@ -104,7 +114,7 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
       mode,
       payload: { adjustmentDate: date, itemId: item.itemId, quantity: addQty, reason: 'UNRECORDED_STOCK', unitCost: typedCost, notes: noteVal },
     };
-  }, [isOpen, mode, item.itemId, counted, addQty, date, typedCost, noteVal, picked]);
+  }, [isOpen, mode, item.itemId, counted, countBlank, addQty, date, typedCost, costBlank, noteVal, picked]);
 
   const preview = usePreview<StockInput, StockView>({
     input,
@@ -150,9 +160,13 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
   const choiceNeeded = view?.choiceRequired ?? false;
   const opening = selected === 'OPENING_CORRECTION';
   // Which path takes the typed cost is the backend's (takesUnitCost); before a path is known, a count
-  // above the system stock shows the field so it can be typed straight away.
+  // above the system stock shows the field so it can be typed straight away. A blank cost box stays
+  // (there is no preview to ask), and a blank count has no default cost to show in it.
   const showCost =
-    mode === 'ADD' || (selectedOption ? selectedOption.takesUnitCost : counted > (view?.previousStock ?? item.currentStock));
+    mode === 'ADD' ||
+    costBlank ||
+    (!(countBlank && typedCost === null) &&
+      (selectedOption ? selectedOption.takesUnitCost : counted > (view?.previousStock ?? item.currentStock)));
   const canSave =
     hasInput && !preview.isLoading && view !== null && preview.errors.length === 0 && delta !== 0 && !choiceNeeded;
 
@@ -202,6 +216,28 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
 
   const systemStock = view?.previousStock ?? item.currentStock;
 
+  const dropBlankCost = () => {
+    if (!costBlank) return;
+    setCostBlank(false);
+    setTypedCost(null);
+  };
+
+  const changeCount = (value: number) => {
+    // A new count that is not above the system stock takes the cost box away, and its blank with it.
+    if (value !== counted && value <= systemStock) dropBlankCost();
+    setCounted(value);
+  };
+
+  const changeMode = (next: Mode) => {
+    if (next === mode) return;
+    if (countBlank) {
+      setCounted(item.currentStock);
+      setCountBlank(false);
+    }
+    dropBlankCost();
+    setMode(next);
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -232,7 +268,7 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
           <Select
             label="Mode"
             value={mode}
-            onChange={(v) => setMode(v === 'ADD' ? 'ADD' : 'SET')}
+            onChange={(v) => changeMode(v === 'ADD' ? 'ADD' : 'SET')}
             options={[
               { value: 'SET', label: 'Set counted stock' },
               { value: 'ADD', label: 'Add quantity' },
@@ -241,14 +277,17 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
           <div className="grid grid-cols-2 gap-3">
             {mode === 'SET' ? (
               <NumericInput
+                key={`counted-${item.itemId}`}
                 label={`Counted stock (${item.baseUnit}) *`}
                 value={counted}
-                onChange={setCounted}
+                onChange={changeCount}
+                onBlank={setCountBlank}
                 min={0}
                 precision={3}
               />
             ) : (
               <NumericInput
+                key={`add-${item.itemId}`}
                 label={`Quantity to add (${item.baseUnit}) *`}
                 value={addQty}
                 onChange={setAddQty}
@@ -311,9 +350,11 @@ export const SetStockDialog: React.FC<SetStockDialogProps> = ({ isOpen, onClose,
 
           {showCost && (
             <NumericInput
+              key={`cost-${item.itemId}-${mode}`}
               label="Unit Cost (₹)"
               value={typedCost ?? view?.unitCost ?? 0}
               onChange={setTypedCost}
+              onBlank={setCostBlank}
               min={0}
             />
           )}

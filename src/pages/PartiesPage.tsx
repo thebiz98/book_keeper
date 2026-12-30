@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { useLiveSearch, LIST_SEARCH_DEBOUNCE_MS } from '@/hooks/useLiveSearch';
-import { Users, Plus, Search, Pencil, User, Truck, BookOpen, Upload, Trash2 } from 'lucide-react';
+import { useGridKeyboardNav } from '@/hooks/useGridKeyboardNav';
+import { Users, Plus, Search, Pencil, User, Truck, BookOpen, Upload, Trash2, Share2 } from 'lucide-react';
 import { api, errorMessage } from '@/api';
-import { isAppError } from '@/api/errors';
+import { validationField } from '@/components/domain/formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
+import { phoneCannotRecover, phoneProblem } from '@/lib/contactRules';
 import type { DeletedPartyRow, PartyDeletePreview, PartyListRow, PartyType } from '@/types';
 import type { CreatePartyPayload } from '@/types/api';
 import { todayLocal } from '@/lib/dates';
@@ -24,6 +27,8 @@ interface PartyForm {
   id: number | null;
   name: string;
   phone: string;
+  /** The saved phone the dialog opened with ('' for a new party). */
+  loadedPhone: string;
   notes: string;
   partyType: PartyType;
   /** Opening balance (FR-35): amount text, "As of" date, and what the existing opening bill shows. */
@@ -37,6 +42,7 @@ const emptyForm = (partyType: PartyType): PartyForm => ({
   id: null,
   name: '',
   phone: '',
+  loadedPhone: '',
   notes: '',
   partyType,
   openingAmount: '',
@@ -45,9 +51,38 @@ const emptyForm = (partyType: PartyType): PartyForm => ({
   settledAmount: 0,
 });
 
+type PartyField = 'name' | 'phone' | 'partyType' | 'amount' | 'asOfDate';
+
+/** Backend `ValidationError` field name => the field that shows it. */
+const BACKEND_FIELDS: Record<string, PartyField> = {
+  name: 'name',
+  phone: 'phone',
+  party_type: 'partyType',
+  'opening_balance.amount': 'amount',
+  'opening_balance.as_of_date': 'asOfDate',
+};
+
+function partyProblems(form: PartyForm): Partial<Record<PartyField, string | null>> {
+  const amountText = form.openingAmount.trim();
+  const amount = Number(amountText);
+  return {
+    name: form.name.trim() ? null : 'Party name is required',
+    phone: phoneProblem(form.phone, form.loadedPhone),
+    amount: !amountText
+      ? null
+      : !Number.isFinite(amount)
+        ? 'Opening balance must be a number'
+        : amount < 0
+          ? 'Opening balance cannot be negative'
+          : null,
+    asOfDate: amountText && !form.openingDate ? 'Enter the As of date' : null,
+  };
+}
+
 export const PartiesPage: React.FC = () => {
   const [tab, setTab] = useState<PartyType>('CUSTOMER');
   const [ledgerId, setLedgerId] = useState<number | null>(null);
+  const [ledgerSharing, setLedgerSharing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
@@ -56,16 +91,16 @@ export const PartiesPage: React.FC = () => {
 
   const [form, setForm] = useState<PartyForm | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  // L1: the backend's refusal of a type change (bills or payments pin the type) shows on Type.
-  const [typeError, setTypeError] = useState<string | null>(null);
   const savingRef = useRef(false);
-  const formOpen = form !== null;
+  const searchRef = useRef<HTMLInputElement>(null);
+  const fields = useFieldErrors<PartyField>(form ? partyProblems(form) : {}, {
+    immediate: form && phoneCannotRecover(form.phone) ? ['phone'] : [],
+  });
 
-  useEffect(() => {
-    setFormError(null);
-    setTypeError(null);
-  }, [formOpen, form?.id]);
+  const openForm = (next: PartyForm) => {
+    fields.reset();
+    setForm(next);
+  };
 
   const live = useLiveSearch<PartyListRow[]>({
     initial: [],
@@ -80,15 +115,9 @@ export const PartiesPage: React.FC = () => {
   const error = live.error ? `Failed to load parties: ${errorMessage(live.error)}` : null;
 
   const handleSave = async () => {
-    if (!form || savingRef.current) return;
-    if (!form.name.trim()) {
-      setFormError('Party name is required');
-      return;
-    }
+    if (!form || savingRef.current || !fields.submit()) return;
     savingRef.current = true;
     setIsSaving(true);
-    setFormError(null);
-    setTypeError(null);
     const payload: CreatePartyPayload = {
       name: form.name.trim(),
       phone: form.phone.trim() || null,
@@ -97,14 +126,7 @@ export const PartiesPage: React.FC = () => {
     };
     const amountText = form.openingAmount.trim();
     if (amountText) {
-      const amount = Number(amountText);
-      if (!Number.isFinite(amount)) {
-        setFormError('Opening balance must be a number');
-        savingRef.current = false;
-        setIsSaving(false);
-        return;
-      }
-      payload.openingBalance = { amount, asOfDate: form.openingDate };
+      payload.openingBalance = { amount: Number(amountText), asOfDate: form.openingDate };
     } else if (form.hadOpening) {
       // An emptied field of an existing opening bill removes it (the backend refuses if settled).
       payload.openingBalance = { amount: 0, asOfDate: form.openingDate };
@@ -118,22 +140,26 @@ export const PartiesPage: React.FC = () => {
       setForm(null);
       load();
     } catch (err) {
-      if (isAppError(err) && err.type === 'ValidationError' && err.details.field === 'party_type') {
-        setTypeError(err.details.message);
-      } else {
-        setFormError(errorMessage(err));
-      }
+      const field = BACKEND_FIELDS[validationField(err) ?? ''];
+      if (field) fields.setServerError(field, errorMessage(err));
+      else fields.setFormError(errorMessage(err));
     } finally {
       savingRef.current = false;
       setIsSaving(false);
     }
   };
 
+  const openLedger = (id: number, sharing: boolean) => {
+    setLedgerSharing(sharing);
+    setLedgerId(id);
+  };
+
   const editParty = (p: PartyListRow) =>
-    setForm({
+    openForm({
       id: p.id,
       name: p.name,
       phone: p.phone ?? '',
+      loadedPhone: p.phone ?? '',
       notes: p.notes ?? '',
       partyType: p.partyType,
       openingAmount: p.openingBalance ? String(p.openingBalance.amount) : '',
@@ -141,6 +167,27 @@ export const PartiesPage: React.FC = () => {
       hadOpening: !!p.openingBalance,
       settledAmount: p.openingBalance?.settledAmount ?? 0,
     });
+
+  const anyOverlayOpen = ledgerId !== null || form !== null || importOpen || deleteOpen || deletedOpen;
+  const nav = useGridKeyboardNav<PartyListRow>({
+    items: parties,
+    getId: (p) => p.id,
+    enabled: !anyOverlayOpen && !isLoading && !error,
+    onOpen: (p) => openLedger(p.id, false),
+    onLeaveTop: () => searchRef.current?.focus(),
+  });
+
+  const clickRow = (e: React.MouseEvent<HTMLTableRowElement>, p: PartyListRow) => {
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+    // Dragging to select text (say, a phone number) also ends in a click.
+    const selected = window.getSelection();
+    const row = e.currentTarget;
+    if (selected && !selected.isCollapsed && (row.contains(selected.anchorNode) || row.contains(selected.focusNode))) {
+      return;
+    }
+    nav.setActiveId(p.id);
+    openLedger(p.id, false);
+  };
 
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">
@@ -171,7 +218,7 @@ export const PartiesPage: React.FC = () => {
             variant="primary"
             size="md"
             leftIcon={<Plus className="h-4 w-4" />}
-            onClick={() => setForm(emptyForm(tab))}
+            onClick={() => openForm(emptyForm(tab))}
           >
             Add Party
           </Button>
@@ -198,9 +245,20 @@ export const PartiesPage: React.FC = () => {
         />
         <div className="w-64">
           <TextInput
+            ref={searchRef}
             placeholder="Search by name or phone..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void live.flush();
+              } else if (e.key === 'ArrowDown' && parties.length > 0) {
+                e.preventDefault();
+                searchRef.current?.blur();
+                nav.enterGrid();
+              }
+            }}
             prefixIcon={<Search className="h-4 w-4" />}
           />
         </div>
@@ -246,7 +304,15 @@ export const PartiesPage: React.FC = () => {
               </TableRow>
             ) : (
               parties.map((p) => (
-                <TableRow key={p.id}>
+                <TableRow
+                  key={p.id}
+                  data-testid="party-row"
+                  data-row-id={p.id}
+                  selected={nav.activeId === p.id}
+                  aria-selected={nav.activeId === p.id}
+                  className="cursor-pointer"
+                  onClick={(e) => clickRow(e, p)}
+                >
                   <TableCell className="font-medium">{p.name}</TableCell>
                   <TableCell className="font-mono">{p.phone || '-'}</TableCell>
                   <TableCell>{p.notes || '-'}</TableCell>
@@ -261,8 +327,17 @@ export const PartiesPage: React.FC = () => {
                       <Button variant="ghost" size="xs" title="Edit" onClick={() => editParty(p)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="xs" title="View Transaction History" onClick={() => setLedgerId(p.id)}>
+                      <Button variant="ghost" size="xs" title="View Transaction History" onClick={() => openLedger(p.id, false)}>
                         <BookOpen className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        title="Share ledger"
+                        aria-label="Share ledger"
+                        onClick={() => openLedger(p.id, true)}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </TableCell>
@@ -273,7 +348,7 @@ export const PartiesPage: React.FC = () => {
         </Table>
       </div>
 
-      <PartyLedgerDrawer partyId={ledgerId} onClose={() => setLedgerId(null)} />
+      <PartyLedgerDrawer partyId={ledgerId} startSharing={ledgerSharing} onClose={() => setLedgerId(null)} />
 
       <Modal
         isOpen={form !== null}
@@ -281,7 +356,7 @@ export const PartiesPage: React.FC = () => {
         title={form?.id == null ? 'Add Party' : 'Edit Party'}
         size="md"
         footer={
-          <div className="flex w-full items-center gap-3">
+          <div className="flex w-full items-center gap-3" data-form-actions>
             {form?.id != null && (
               <Button
                 type="button"
@@ -305,32 +380,49 @@ export const PartiesPage: React.FC = () => {
         }
       >
         {form && (
-          <div className="flex flex-col gap-3" onKeyDown={enterToSubmit(() => void handleSave())}>
+          <div
+            ref={fields.formRef}
+            className="flex flex-col gap-3"
+            onKeyDown={enterToSubmit(() => void handleSave())}
+          >
             <TextInput
               label="Name"
               value={form.name}
               autoFocus
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              onChange={(e) => {
+                fields.changed('name');
+                setForm({ ...form, name: e.target.value });
+              }}
+              onBlur={fields.onBlur('name')}
+              error={fields.error('name')}
             />
             <TextInput
               label="Phone"
               value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              onChange={(e) => {
+                fields.changed('phone');
+                setForm({ ...form, phone: e.target.value });
+              }}
+              onBlur={fields.onBlur('phone')}
+              error={fields.error('phone')}
             />
             <TextInput
               label="Notes"
               value={form.notes}
-              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              onChange={(e) => {
+                fields.changed();
+                setForm({ ...form, notes: e.target.value });
+              }}
             />
             <Select
               label="Type"
               value={form.partyType}
               onChange={(v) => {
-                setTypeError(null);
+                fields.changed('partyType');
                 setForm({ ...form, partyType: v });
               }}
               disabled={form.hadOpening}
-              error={typeError ?? undefined}
+              error={fields.error('partyType')}
               options={[
                 { value: 'CUSTOMER', label: 'Customer' },
                 { value: 'VENDOR', label: 'Vendor' },
@@ -348,14 +440,24 @@ export const PartiesPage: React.FC = () => {
                   step="0.01"
                   inputMode="decimal"
                   value={form.openingAmount}
-                  onChange={(e) => setForm({ ...form, openingAmount: e.target.value })}
+                  onChange={(e) => {
+                    fields.changed('amount', 'asOfDate');
+                    setForm({ ...form, openingAmount: e.target.value });
+                  }}
+                  onBlur={fields.onBlur('amount')}
+                  error={fields.error('amount')}
                 />
                 <TextInput
                   label="As of"
                   type="date"
                   max={todayLocal()}
                   value={form.openingDate}
-                  onChange={(e) => setForm({ ...form, openingDate: e.target.value })}
+                  onChange={(e) => {
+                    fields.changed('asOfDate', 'amount');
+                    setForm({ ...form, openingDate: e.target.value });
+                  }}
+                  onBlur={fields.onBlur('asOfDate')}
+                  error={fields.error('asOfDate')}
                 />
               </div>
               {form.settledAmount > 0 && (
@@ -364,9 +466,9 @@ export const PartiesPage: React.FC = () => {
                 </p>
               )}
             </fieldset>
-            {formError && (
+            {fields.formError && (
               <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
-                {formError}
+                {fields.formError}
               </p>
             )}
           </div>

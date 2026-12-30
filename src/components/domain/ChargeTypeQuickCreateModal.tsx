@@ -5,6 +5,8 @@ import { Modal } from '../ui/Modal';
 import { TextInput } from '../ui/TextInput';
 import { Select } from '../ui/Select';
 import { FormActions, enterToSubmit } from '../ui/FormActions';
+import { validationField } from './formUtils';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
 
 export interface ChargeTypeQuickCreateModalProps {
   isOpen: boolean;
@@ -27,8 +29,16 @@ export const ChargeTypeQuickCreateModal: React.FC<ChargeTypeQuickCreateModalProp
   const [effect, setEffect] = useState<ChargeEffect>('CHARGE');
   const [appliesTo, setAppliesTo] = useState<ChargeAppliesTo>('BOTH');
   const [defaultAmount, setDefaultAmount] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<{ name?: string; defaultAmount?: string }>({});
+  const amt = defaultAmount.trim() === '' ? null : Number(defaultAmount);
+  const fields = useFieldErrors<'name' | 'defaultAmount'>(
+    isOpen
+      ? {
+          name: name.trim() ? null : 'Name is required',
+          defaultAmount:
+            amt !== null && (!Number.isFinite(amt) || amt <= 0) ? 'Must be greater than 0 (or leave empty)' : null,
+        }
+      : {}
+  );
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
 
@@ -38,29 +48,25 @@ export const ChargeTypeQuickCreateModal: React.FC<ChargeTypeQuickCreateModalProp
     setEffect('CHARGE');
     setAppliesTo('BOTH');
     setDefaultAmount('');
-    setError(null);
-    setFieldErrors({});
+    fields.reset();
     submitting.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialName, side]);
 
   const save = async () => {
     if (submitting.current) return;
-    const errs: { name?: string; defaultAmount?: string } = {};
-    const amt = defaultAmount.trim() === '' ? null : Number(defaultAmount);
-    if (!name.trim()) errs.name = 'Name is required';
-    if (amt !== null && (!Number.isFinite(amt) || amt <= 0)) errs.defaultAmount = 'Must be greater than 0 (or leave empty)';
-    setFieldErrors(errs);
-    if (Object.keys(errs).length > 0) return;
+    if (!fields.submit()) return;
     submitting.current = true;
     setSaving(true);
-    setError(null);
     try {
       const ct = await api.createChargeType({ name: name.trim(), effect, appliesTo, defaultAmount: amt });
       onCreated(ct);
     } catch (e) {
       const msg = errorMessage(e);
-      if (/name/i.test(msg) && /exists/i.test(msg)) setFieldErrors({ name: msg });
-      else setError(msg);
+      const field = validationField(e);
+      if (field === 'default_amount') fields.setServerError('defaultAmount', msg);
+      else if (field === 'name' || (/name/i.test(msg) && /exists/i.test(msg))) fields.setServerError('name', msg);
+      else fields.setFormError(msg);
     } finally {
       submitting.current = false;
       setSaving(false);
@@ -84,31 +90,38 @@ export const ChargeTypeQuickCreateModal: React.FC<ChargeTypeQuickCreateModalProp
         />
       }
     >
-      <div className="flex flex-col gap-3 py-1" onKeyDown={enterToSubmit(() => void save())}>
+      <div ref={fields.formRef} className="flex flex-col gap-3 py-1" onKeyDown={enterToSubmit(() => void save())}>
         <TextInput
           label="Name *"
           data-testid="charge-type-name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={fieldErrors.name}
+          onChange={(e) => {
+            fields.changed('name');
+            setName(e.target.value);
+          }}
+          onBlur={fields.onBlur('name')}
+          error={fields.error('name')}
           autoFocus
           autoComplete="off"
         />
         <fieldset className="flex items-center gap-4 text-sm" data-testid="charge-type-effect">
           <legend className="text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Effect</legend>
           <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="radio" name="charge-effect" checked={effect === 'CHARGE'} onChange={() => setEffect('CHARGE')} />
+            <input type="radio" name="charge-effect" checked={effect === 'CHARGE'} onChange={() => { fields.changed(); setEffect('CHARGE'); }} />
             Charge (adds)
           </label>
           <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="radio" name="charge-effect" checked={effect === 'DISCOUNT'} onChange={() => setEffect('DISCOUNT')} />
+            <input type="radio" name="charge-effect" checked={effect === 'DISCOUNT'} onChange={() => { fields.changed(); setEffect('DISCOUNT'); }} />
             Discount (subtracts)
           </label>
         </fieldset>
         <Select<ChargeAppliesTo>
           label="Applies to"
           value={appliesTo}
-          onChange={setAppliesTo}
+          onChange={(v) => {
+            fields.changed();
+            setAppliesTo(v);
+          }}
           options={[
             { value: 'BOTH', label: 'Sale and Purchase' },
             { value: 'SALE', label: 'Sale only' },
@@ -122,13 +135,17 @@ export const ChargeTypeQuickCreateModal: React.FC<ChargeTypeQuickCreateModalProp
           min={0}
           step="any"
           value={defaultAmount}
-          onChange={(e) => setDefaultAmount(e.target.value)}
-          error={fieldErrors.defaultAmount}
+          onChange={(e) => {
+            fields.changed('defaultAmount');
+            setDefaultAmount(e.target.value);
+          }}
+          onBlur={fields.onBlur('defaultAmount')}
+          error={fields.error('defaultAmount')}
           className="text-right font-mono"
         />
-        {error && (
+        {fields.formError && (
           <p role="alert" className="text-sm text-red-600">
-            {error}
+            {fields.formError}
           </p>
         )}
       </div>

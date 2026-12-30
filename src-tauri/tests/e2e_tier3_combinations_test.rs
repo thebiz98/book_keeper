@@ -487,7 +487,7 @@ fn test_tc_t3_cmb_008_low_stock_alert_reorder_cleared() {
     let mut check_tx = harness.uow.begin_transaction().unwrap();
     let item = check_tx.items().find_by_id(1).unwrap().unwrap();
     assert_eq!(item.current_stock, 28.0, "3 + 25 = 28");
-    assert_eq!(item.is_low_stock, false);
+    assert!(!item.is_low_stock);
 }
 
 /// Combo 9: Shop Settings Profile -> Sale Billing -> Summary Computation

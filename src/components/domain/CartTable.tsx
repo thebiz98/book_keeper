@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import type { CartLine } from '@/store/useCartStore';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface CartTableProps {
   items: CartLine[];
@@ -18,7 +19,6 @@ export interface CartTableProps {
   className?: string;
 }
 
-const NUMBER_RE = /^\d*\.?\d*$/;
 const fmtQty = (n: number) => String(Number(n.toFixed(3)));
 
 /** `2 × Box of 10 = 20 PCS` for pack lines, `3 PCS` for loose lines. */
@@ -54,8 +54,8 @@ const QtyCell: React.FC<{
         aria-label={`Quantity of ${line.name}`}
         value={draft ?? fmtQty(line.quantity)}
         onChange={(e) => {
-          const raw = e.target.value;
-          if (!NUMBER_RE.test(raw)) return;
+          const raw = cleanNumberText(e.target.value, false);
+          if (raw === null) return;
           setDraft(raw);
           const val = parseFloat(raw);
           if (Number.isFinite(val) && val > 0) onUpdate?.(line.lineId, val);

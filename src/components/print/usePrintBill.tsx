@@ -1,14 +1,10 @@
 import { useMemo } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { flushSync } from 'react-dom';
 import { api } from '@/api';
-import { useAppStore } from '@/store/useAppStore';
 import type { PurchaseDetailView, SaleDetailView, TransactionType } from '@/types';
 import { BillPrintDocument, type PrintShop, type PrintSize } from './BillPrintDocument';
+import { loadPrintShop, mountPrintHost } from './printHost';
 
-const PRINT_ROOT_ID = 'print-root';
-/** If the webview never fires `afterprint`, clean up anyway. */
-export const PRINT_CLEANUP_TIMEOUT_MS = 60_000;
+export { PRINT_CLEANUP_TIMEOUT_MS, cleanupPrintRoot } from './printHost';
 
 /** Natural bill height (mm) that still fits the top half of an A4 (min-height of a half bill). */
 export const HALF_SHEET_MAX_MM = 136;
@@ -23,15 +19,6 @@ export function pickPrintSize(heightMm: number): PrintSize {
   return 'multi';
 }
 
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-
-let active: { root: Root; host: HTMLElement; cleanup: () => void } | null = null;
-
-/** Tears down any print view that is still mounted. */
-export function cleanupPrintRoot(): void {
-  active?.cleanup();
-}
-
 /**
  * Renders the bill into a `#print-root` host on `body`, measured off-screen at the print width
  * (`.print-measure`) to pick its size (half / full A4 / multi-page), re-renders it at that size,
@@ -43,37 +30,18 @@ export async function printBillDocument(
   shop: PrintShop,
   detail: SaleDetailView | PurchaseDetailView,
 ): Promise<void> {
-  cleanupPrintRoot();
-  const host = document.createElement('div');
-  host.id = PRINT_ROOT_ID;
-  document.body.appendChild(host);
-  const root: Root = createRoot(host);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let done = false;
-  const cleanup = () => {
-    if (done) return;
-    done = true;
-    window.removeEventListener('afterprint', cleanup);
-    if (timer) clearTimeout(timer);
-    root.unmount();
-    host.remove();
-    if (active?.host === host) active = null;
-  };
-  active = { root, host, cleanup };
-  host.classList.add('print-measure');
-  flushSync(() => root.render(<BillPrintDocument kind={kind} shop={shop} detail={detail} />));
-  await nextFrame();
-  if (done) return;
-  const doc = host.querySelector('.print-doc');
+  const host = mountPrintHost();
+  host.el.classList.add('print-measure');
+  host.render(<BillPrintDocument kind={kind} shop={shop} detail={detail} />);
+  await host.nextFrame();
+  if (host.isDone()) return;
+  const doc = host.el.querySelector('.print-doc');
   const size = pickPrintSize((doc?.getBoundingClientRect().height ?? 0) * MM_PER_PX);
-  host.classList.remove('print-measure');
-  flushSync(() => root.render(<BillPrintDocument kind={kind} shop={shop} detail={detail} size={size} />));
-  await nextFrame();
-  await nextFrame();
-  if (done) return;
-  window.addEventListener('afterprint', cleanup);
-  timer = setTimeout(cleanup, PRINT_CLEANUP_TIMEOUT_MS);
-  window.print();
+  host.el.classList.remove('print-measure');
+  host.render(<BillPrintDocument kind={kind} shop={shop} detail={detail} size={size} />);
+  await host.settle();
+  if (host.isDone()) return;
+  host.print();
 }
 
 /** Prints an already loaded bill with the Shop Profile from the store (loaded on demand). */
@@ -81,9 +49,7 @@ export async function printLoadedBill(
   kind: TransactionType,
   detail: SaleDetailView | PurchaseDetailView,
 ): Promise<void> {
-  const store = useAppStore.getState();
-  if (!store.shopLoaded) await store.loadShopSettings();
-  await printBillDocument(kind, useAppStore.getState().shopProfile, detail);
+  await printBillDocument(kind, await loadPrintShop(), detail);
 }
 
 export interface PrintBillApi {

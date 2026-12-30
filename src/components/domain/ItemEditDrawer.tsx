@@ -11,7 +11,8 @@ import { TextInput } from '../ui/TextInput';
 import { BundleTable } from './BundleTable';
 import { LotInspector } from './LotInspector';
 import { validationField } from './formUtils';
-import { FIELD_MAP, validateItemForm, type ItemFormErrors } from './itemForm';
+import { FIELD_MAP, validateItemForm, type ItemField } from './itemForm';
+import { useFieldErrors } from '@/hooks/useFieldErrors';
 import { ServiceComponentsEditor, toComponentInputs, type ComponentRow } from './ServiceComponentsEditor';
 
 export interface ItemEditDrawerProps {
@@ -44,7 +45,7 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
   const [name, setName] = useState('');
   const [baseUnit, setBaseUnit] = useState('PCS');
   // L6 (DD-97): set when the backend refuses a unit change (the item has stock, lots or bills).
-  const [unitLocked, setUnitLocked] = useState(false);
+  const [unitLockReason, setUnitLockReason] = useState<string | null>(null);
   const [mrp, setMrp] = useState('');
   const [price, setPrice] = useState('');
   const [initialStock, setInitialStock] = useState('');
@@ -55,8 +56,23 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
   const [serviceCost, setServiceCost] = useState('');
   const [components, setComponents] = useState<ComponentRow[]>([]);
   const isService = isEdit ? item.itemType === 'SERVICE' : kind === 'SERVICE';
-  const [errors, setErrors] = useState<ItemFormErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const check = validateItemForm(
+    {
+      name,
+      baseUnit,
+      mrp,
+      price,
+      lowStock,
+      initialStock,
+      initialCost,
+      serviceCost,
+      componentQtys: components.map((c) => c.qty),
+    },
+    isService ? 'service' : isEdit ? 'edit' : 'create'
+  );
+  const fields = useFieldErrors<ItemField>(isOpen ? check.errors : {});
+  // Kept apart from the form message: it must survive edits.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const bundleModalOpen = useRef(false);
@@ -76,7 +92,9 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
     if (!isOpen) return;
     setName(item?.name ?? '');
     setBaseUnit(item?.baseUnit ?? 'PCS');
-    setUnitLocked(false);
+    setUnitLockReason(null);
+    fields.reset();
+    setLoadError(null);
     setMrp(numText(item?.mrp));
     setPrice(item ? String(item.defaultSalePrice) : '');
     setInitialStock('');
@@ -97,34 +115,25 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
               rows.map((r) => ({ itemId: r.componentItemId, name: r.name, baseUnit: r.baseUnit, qty: String(r.quantityPerUnit) }))
             );
         })
-        .catch((err) => live && setFormError(errorMessage(err) || 'Failed to load components'));
+        .catch((err) => live && setLoadError(errorMessage(err) || 'Failed to load components'));
       busy.current = false;
-      setErrors({});
-      setFormError(null);
       return () => {
         live = false;
       };
     }
-    setErrors({});
-    setFormError(null);
     busy.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, itemId]);
 
   const handleSave = async () => {
     if (busy.current) return;
-    const { errors: errs, values } = validateItemForm(
-      { name, baseUnit, mrp, price, lowStock, initialStock, initialCost, serviceCost },
-      isService ? 'service' : isEdit ? 'edit' : 'create'
-    );
-    setErrors(errs);
     setClash(null);
-    if (!values) return;
+    const { values } = check;
+    if (!fields.submit() || !values) return;
     const { mrp: mrpVal, price: priceVal, lowStock: lowVal, stock: stockVal, cost: costVal, serviceCost: svcCost } = values;
 
     busy.current = true;
     setSaving(true);
-    setFormError(null);
     const base = {
       name: name.trim(),
       // Category/barcode are not editable in the UI (D5): edit re-sends the stored values, create sends null.
@@ -161,20 +170,19 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
     } catch (err) {
       const dn = deletedNameClash(err);
       if (dn && dn.code === 'ITEM_NAME_DELETED') {
-        setErrors({ name: dn.message });
+        fields.setServerError('name', dn.message);
         setClash({ existingId: dn.existingId });
         return;
       }
       const f = validationField(err);
       const key = f ? FIELD_MAP[f] : undefined;
-      if (key) {
-        setErrors({ [key]: errorMessage(err) });
-        if (f === 'base_unit' && item) {
-          // The backend decided the unit is fixed: show the stored unit, not editable.
-          setBaseUnit(item.baseUnit);
-          setUnitLocked(true);
-        }
-      } else setFormError(errorMessage(err) || 'Failed to save item');
+      if (f === 'base_unit' && item) {
+        // The backend decided the unit is fixed: show the stored unit, not editable. Nothing is left
+        // to correct, so its reason is a note, not a field error.
+        setBaseUnit(item.baseUnit);
+        setUnitLockReason(errorMessage(err));
+      } else if (key) fields.setServerError(key, errorMessage(err));
+      else fields.setFormError(errorMessage(err) || 'Failed to save item');
     } finally {
       busy.current = false;
       setSaving(false);
@@ -190,7 +198,7 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
       onClose();
       onRestoredOpen?.(clash.existingId);
     } catch (err) {
-      setFormError(errorMessage(err) || 'Failed to restore item');
+      fields.setFormError(errorMessage(err) || 'Failed to restore item');
     } finally {
       busy.current = false;
     }
@@ -244,7 +252,7 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
         </div>
       }
     >
-      <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+      <div ref={fields.formRef} className="flex flex-col gap-3" onKeyDown={onKeyDown}>
         <div className="flex items-center justify-between rounded-md bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-xs">
           <span className="text-slate-500">Type</span>
           <span
@@ -261,7 +269,11 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
                 aria-checked={isService === (k === 'SERVICE')}
                 data-testid={k === 'SERVICE' ? 'type-service' : 'type-physical'}
                 disabled={isEdit}
-                onClick={() => setKind(k)}
+                onClick={() => {
+                  // Backend errors of fields that stop showing go with the switch.
+                  fields.changed(undefined, 'mrp', 'serviceCost', 'lowStockThreshold', 'initialStock', 'initialCost');
+                  setKind(k);
+                }}
                 className={
                   'px-3 py-1 font-medium disabled:cursor-not-allowed ' +
                   (isService === (k === 'SERVICE')
@@ -278,8 +290,13 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
         <TextInput
           label={isService ? 'Service Name *' : 'Item Name *'}
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={errors.name}
+          onChange={(e) => {
+            fields.changed('name');
+            setClash(null);
+            setName(e.target.value);
+          }}
+          onBlur={fields.onBlur('name')}
+          error={fields.error('name')}
           autoFocus
         />
         {clash && (
@@ -297,13 +314,24 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
         )}
 
         <div className="grid grid-cols-3 gap-3">
-          <TextInput
-            label={isService ? 'Unit * (e.g. PRINT)' : 'Base Unit *'}
-            value={baseUnit}
-            onChange={(e) => setBaseUnit(e.target.value.toUpperCase())}
-            disabled={unitLocked}
-            error={errors.baseUnit}
-          />
+          <div className="flex flex-col gap-1">
+            <TextInput
+              label={isService ? 'Unit * (e.g. PRINT)' : 'Base Unit *'}
+              value={baseUnit}
+              onChange={(e) => {
+                fields.changed('baseUnit');
+                setBaseUnit(e.target.value.toUpperCase());
+              }}
+              onBlur={fields.onBlur('baseUnit')}
+              disabled={unitLockReason !== null}
+              error={fields.error('baseUnit')}
+            />
+            {unitLockReason && (
+              <p data-testid="unit-locked-note" className="text-[10px] text-slate-500">
+                {unitLockReason}
+              </p>
+            )}
+          </div>
           {isService ? (
             <TextInput
               label="Service cost (₹/unit, optional)"
@@ -312,8 +340,12 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
               step="any"
               placeholder="none"
               value={serviceCost}
-              onChange={(e) => setServiceCost(e.target.value)}
-              error={errors.serviceCost}
+              onChange={(e) => {
+                fields.changed('serviceCost');
+                setServiceCost(e.target.value);
+              }}
+              onBlur={fields.onBlur('serviceCost')}
+              error={fields.error('serviceCost')}
               className="text-right font-mono"
             />
           ) : (
@@ -324,8 +356,12 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
               step="any"
               placeholder="none"
               value={mrp}
-              onChange={(e) => setMrp(e.target.value)}
-              error={errors.mrp}
+              onChange={(e) => {
+                fields.changed('mrp');
+                setMrp(e.target.value);
+              }}
+              onBlur={fields.onBlur('mrp')}
+              error={fields.error('mrp')}
               className="text-right font-mono"
             />
           )}
@@ -335,8 +371,12 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
             min={0}
             step="any"
             value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            error={errors.defaultSalePrice}
+            onChange={(e) => {
+              fields.changed('defaultSalePrice');
+              setPrice(e.target.value);
+            }}
+            onBlur={fields.onBlur('defaultSalePrice')}
+            error={fields.error('defaultSalePrice')}
             className="text-right font-mono"
           />
         </div>
@@ -344,9 +384,13 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
         {isService && (
           <ServiceComponentsEditor
             rows={components}
-            onChange={setComponents}
+            onChange={(rows) => {
+              fields.changed('components');
+              setComponents(rows);
+            }}
             serviceCost={serviceCost}
             serviceItemId={item?.itemId}
+            qtyError={fields.error('components')}
           />
         )}
 
@@ -358,8 +402,12 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
             min={0}
             step="any"
             value={lowStock}
-            onChange={(e) => setLowStock(e.target.value)}
-            error={errors.lowStockThreshold}
+            onChange={(e) => {
+              fields.changed('lowStockThreshold');
+              setLowStock(e.target.value);
+            }}
+            onBlur={fields.onBlur('lowStockThreshold')}
+            error={fields.error('lowStockThreshold')}
             className="text-right font-mono"
           />
           <p className="text-[10px] text-slate-400">Marked Low Stock when stock falls below this. 0 = never</p>
@@ -394,8 +442,12 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
               min={0}
               step="any"
               value={initialStock}
-              onChange={(e) => setInitialStock(e.target.value)}
-              error={errors.initialStock}
+              onChange={(e) => {
+                fields.changed('initialStock', 'initialCost');
+                setInitialStock(e.target.value);
+              }}
+              onBlur={fields.onBlur('initialStock')}
+              error={fields.error('initialStock')}
               className="text-right font-mono"
             />
             <TextInput
@@ -404,16 +456,20 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
               min={0}
               step="any"
               value={initialCost}
-              onChange={(e) => setInitialCost(e.target.value)}
-              error={errors.initialCost}
+              onChange={(e) => {
+                fields.changed('initialCost', 'initialStock');
+                setInitialCost(e.target.value);
+              }}
+              onBlur={fields.onBlur('initialCost')}
+              error={fields.error('initialCost')}
               className="text-right font-mono"
             />
           </div>
         )}
 
-        {formError && (
+        {(fields.formError ?? loadError) && (
           <p role="alert" className="text-xs text-rose-600 font-medium">
-            {formError}
+            {fields.formError ?? loadError}
           </p>
         )}
 

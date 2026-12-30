@@ -6,6 +6,7 @@ import { todayLocal } from '@/lib/dates';
 import { Button } from '../../ui/Button';
 import { Select } from '../../ui/Select';
 import { TextInput } from '../../ui/TextInput';
+import { NumberBox } from '../../ui/NumberBox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../ui/Table';
 import { CurrencyDisplay } from '../../common/CurrencyDisplay';
 import { ConfirmDialog } from '../../common/ConfirmDialog';
@@ -204,14 +205,12 @@ export const PurchaseEditForm: React.FC<PurchaseEditFormProps> = ({ billId, onCa
                 </TableCell>
                 <TableCell align="right">
                   <div className="flex flex-col items-end gap-0.5">
-                    <input
-                      type="number"
+                    <NumberBox
                       data-qty
                       aria-label={`Quantity ${l.itemName}`}
-                      min={0.001}
-                      step="any"
-                      value={l.quantity || ''}
-                      onChange={(e) => dr.setLine(l.key, { quantity: parseFloat(e.target.value) || 0 })}
+                      value={l.quantity}
+                      blankZero
+                      onChange={(v) => dr.setLine(l.key, { quantity: v ?? 0 })}
                       className={`w-20 ${inputCls}`}
                     />
                     {!!l.minBaseQty && l.minBaseQty > 0 && (
@@ -222,21 +221,16 @@ export const PurchaseEditForm: React.FC<PurchaseEditFormProps> = ({ billId, onCa
                   </div>
                 </TableCell>
                 <TableCell align="right">
-                  <input
-                    type="number"
+                  <NumberBox
                     aria-label={`Purchase Price ${l.itemName}`}
-                    min={0}
-                    step="any"
-                    value={l.unitCost ?? ''}
+                    value={l.unitCost}
                     disabled={l.costLocked}
                     title={
                       l.costLocked
                         ? 'Returned to the vendor at this cost: delete that vendor return to change it'
                         : undefined
                     }
-                    onChange={(e) =>
-                      dr.setLine(l.key, { unitCost: e.target.value === '' ? null : parseFloat(e.target.value) })
-                    }
+                    onChange={(unitCost) => dr.setLine(l.key, { unitCost })}
                     className={`w-24 ${inputCls}`}
                   />
                 </TableCell>

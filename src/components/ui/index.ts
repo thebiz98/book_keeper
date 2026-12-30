@@ -1,6 +1,7 @@
 export * from './Button';
 export * from './TextInput';
 export * from './NumericInput';
+export * from './NumberBox';
 export * from './Select';
 export * from './Combobox';
 export * from './Badge';

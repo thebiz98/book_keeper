@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use crate::core::contact_rules::check_phone;
 use crate::core::dtos::{
     ConflictStrategy, ExpenseFilter, ExpensePayload, HeaderIssue, ImportDuplicate, ImportRowError, ImportRowWarning,
     ImportSummary, ImportValidationReport,
@@ -54,7 +55,7 @@ pub(crate) static PARTY_COLUMNS: [ColumnSpec; 6] = [
     ColumnSpec { key: P_TYPE, display: "Type", required: true, numeric: false,
         rule: "CUSTOMER or VENDOR.", example: "CUSTOMER" },
     ColumnSpec { key: P_PHONE, display: "Phone", required: false, numeric: false,
-        rule: "Text. Optional.", example: "9876543210" },
+        rule: "Optional. A 10-digit mobile number, or a landline with its STD code (keep the leading 0: format the cell as text). +91 is allowed.", example: "9876543210" },
     ColumnSpec { key: P_NOTES, display: "Notes", required: false, numeric: false,
         rule: "Text. Optional.", example: "Wholesale" },
     ColumnSpec { key: P_BALANCE, display: "Opening Balance", required: false, numeric: true,
@@ -218,6 +219,10 @@ fn parse_party_rows(raws: &[RawRow], errors: &mut Vec<ImportRowError>, warnings:
                 message: "As Of Date is ignored because there is no Opening Balance.".into(),
             });
         }
+        let phone = raw.text(P_PHONE).trim().to_string();
+        if let Err(AppError::ValidationError { message, .. }) = check_phone(&phone) {
+            core::push_error(errors, raw.row, nm, "Phone", message);
+        }
         if let (Some(t), false) = (party_type, name.is_empty()) {
             let key = (name.to_lowercase(), t);
             if let Some(first) = seen.get(&key) {
@@ -238,7 +243,7 @@ fn parse_party_rows(raws: &[RawRow], errors: &mut Vec<ImportRowError>, warnings:
                     row: raw.row,
                     name,
                     party_type,
-                    phone: Some(raw.text(P_PHONE).trim().to_string()).filter(|p| !p.is_empty()),
+                    phone: Some(phone).filter(|p| !p.is_empty()),
                     notes: clean_optional(Some(&raw.text(P_NOTES))),
                     opening,
                     as_of_given: !date_text.is_empty(),
