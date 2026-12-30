@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, useState } from 'react';
+import { act, StrictMode, useState } from 'react';
 import { render } from '../testUtils';
 import { bodyText, buttonByText, click, flush, installApi } from '../pages/helpers';
 import { invokeMock } from '../setup';
 import { PartyLedgerDrawer } from '@/components/domain/PartyLedgerDrawer';
+import { PartiesPage } from '@/pages/PartiesPage';
 import { cleanupPrintRoot } from '@/components/print/printHost';
 import { __resetHotkeys } from '@/hooks/useHotkeys';
 import { todayLocal } from '@/lib/dates';
@@ -84,7 +85,13 @@ const count = () => q('[data-testid="selected-count"]')?.textContent;
 const rows = () => Array.from(document.querySelector('[role="dialog"] table')!.querySelectorAll('tbody tr'));
 const shareDialog = () => q('[data-testid="share-dialog"]')?.closest('[role="dialog"]') as HTMLElement | undefined;
 const bar = () => q('[data-testid="selection-bar"]');
-const done = () => click(buttonByText('Done', bar()));
+const finalButton = () =>
+  Array.from(bar().querySelectorAll('button')).find((b) => /^Share \d+ entr(y|ies)$/.test(b.textContent!))!;
+const done = () => click(finalButton());
+const startEmpty = () => {
+  click(selectButton());
+  click(buttonByText('Clear', bar()));
+};
 const settle = async () => {
   for (let i = 0; i < 6; i++) await flush(20);
 };
@@ -116,11 +123,20 @@ describe('Party ledger select mode', () => {
     await open();
     expect(boxes()).toHaveLength(0);
     expect(bar()).toBeNull();
+    expect(selectButton().textContent).toBe('Share');
     click(selectButton());
+    expect(bar().textContent).toContain('Choose entries to share');
+    expect(boxes().map((b) => b.checked)).toEqual([true, true, true]);
+    expect(finalButton().textContent).toBe('Share 3 entries');
+    click(boxes()[0]);
+    click(boxes()[1]);
+    expect(finalButton().textContent).toBe('Share 1 entry');
+    click(boxes()[2]);
+    expect(finalButton().textContent).toBe('Share 0 entries');
     expect(boxes()).toHaveLength(3);
     expect(boxes()[1].getAttribute('aria-label')).toBe('Select 2026-12-02 B-1 SETTLEMENT');
     expect(count()).toBe('0 selected');
-    expect((buttonByText('Done', bar()) as HTMLButtonElement).disabled).toBe(true);
+    expect(finalButton().disabled).toBe(true);
     expect(q('[data-testid="settlement-edit-12"]').closest('fieldset')!.disabled).toBe(true);
     click(boxes()[0]);
     click(buttonByText('Cancel', bar()));
@@ -128,12 +144,12 @@ describe('Party ledger select mode', () => {
     expect(boxes()).toHaveLength(0);
     expect(q('[data-testid="settlement-edit-12"]').closest('fieldset')!.disabled).toBe(false);
     click(selectButton());
-    expect(count()).toBe('0 selected');
+    expect(count()).toBe('3 selected');
   });
 
   it('a row click toggles instead of opening the bill', async () => {
     const api = await open();
-    click(selectButton());
+    startEmpty();
     click(rows()[0].querySelectorAll('td')[1]);
     expect(count()).toBe('1 selected');
     expect(boxes()[0].checked).toBe(true);
@@ -148,7 +164,7 @@ describe('Party ledger select mode', () => {
 
   it('header checkbox: none, some, all; the bar selects all and clears', async () => {
     await open();
-    click(selectButton());
+    startEmpty();
     expect([headBox().checked, headBox().indeterminate]).toEqual([false, false]);
     click(boxes()[1]);
     expect([headBox().checked, headBox().indeterminate]).toEqual([false, true]);
@@ -165,7 +181,7 @@ describe('Party ledger select mode', () => {
 
   it.each(['CUSTOMER', 'VENDOR'] as const)('%s: every entry gives the full statement', async (type) => {
     await open(async () => ledger(7, type));
-    click(selectButton());
+    startEmpty();
     click(headBox());
     done();
     expect(shareDialog()!.textContent).toContain('All 3 entries, with running balance.');
@@ -180,7 +196,7 @@ describe('Party ledger select mode', () => {
 
   it('a part gives selected entries in ledger order, without running balance', async () => {
     await open();
-    click(selectButton());
+    startEmpty();
     click(boxes()[2]);
     click(boxes()[0]);
     done();
@@ -197,7 +213,7 @@ describe('Party ledger select mode', () => {
 
   it('closing the dialog keeps the drawer, the selection and the loaded data', async () => {
     const api = await open();
-    click(selectButton());
+    startEmpty();
     click(boxes()[1]);
     done();
     escape();
@@ -233,7 +249,7 @@ describe('Party ledger select mode', () => {
     await flush();
     expect(selectButton().disabled).toBe(false);
     click(selectButton());
-    expect(count()).toBe('0 selected');
+    expect(count()).toBe('3 selected');
   });
 
   it.each([
@@ -253,12 +269,92 @@ describe('Party ledger select mode', () => {
     await flush();
     expect(boxes()).toHaveLength(0);
     click(selectButton());
-    expect(count()).toBe('0 selected');
+    expect(count()).toBe('3 selected');
   });
 
-  it('offers no Select button for an empty ledger', async () => {
+  it('offers no Share button for an empty ledger', async () => {
     await open(async () => ledger(7, 'CUSTOMER', []));
     expect(bodyText()).toContain('No ledger entries yet.');
+    expect(selectButton()).toBeNull();
+  });
+});
+
+describe('Party ledger opened from the Share ledger icon', () => {
+  const rowButton = (name: string, title: string) =>
+    Array.from(document.querySelectorAll('tbody tr'))
+      .find((r) => r.querySelector('td')!.textContent === name)!
+      .querySelector<HTMLButtonElement>(`button[title="${title}"]`)!;
+  const closeDrawer = async () => {
+    escape();
+    await flush();
+  };
+
+  async function openPage(name: string, title: string, getPartyLedger: unknown = async (id: number) => ledger(id)) {
+    const party = (id: number, partyName: string) => ({
+      id, name: partyName, partyType: 'CUSTOMER', transactionCount: 1, outstandingBalance: 250,
+    });
+    const api = installApi({
+      listParties: async () => [party(7, 'Sharma'), party(8, 'Verma')],
+      getPartyLedger,
+      deleteSettlement: { removedAmount: 150, transactionId: 5 },
+    });
+    render(
+      <StrictMode>
+        <PartiesPage />
+      </StrictMode>,
+    );
+    await flush();
+    click(rowButton(name, title));
+    await flush();
+    return api;
+  }
+
+  it('opens that party with every entry ticked', async () => {
+    const api = await openPage('Verma', 'Share ledger');
+    expect(rowButton('Verma', 'Share ledger').getAttribute('aria-label')).toBe('Share ledger');
+    expect(api.getPartyLedger).toHaveBeenLastCalledWith(8);
+    expect(bodyText()).toContain('Ledger - Verma');
+    expect(count()).toBe('3 selected');
+    expect(boxes().map((b) => b.checked)).toEqual([true, true, true]);
+    expect(shareDialog()).toBeUndefined();
+  });
+
+  it('the book icon opens the normal ledger, also after a share opening', async () => {
+    await openPage('Sharma', 'Share ledger');
+    await closeDrawer();
+    click(rowButton('Sharma', 'View Transaction History'));
+    await flush();
+    expect(selectButton()).not.toBeNull();
+    expect(bar()).toBeNull();
+  });
+
+  it('Cancel stays cancelled through a reload', async () => {
+    const api = await openPage('Sharma', 'Share ledger');
+    click(buttonByText('Cancel', bar()));
+    expect(bar()).toBeNull();
+    expect(selectButton()).not.toBeNull();
+    const loads = api.getPartyLedger.mock.calls.length;
+    click(q('[data-testid="settlement-delete-12"]'));
+    click(buttonByText('Delete payment'));
+    await flush();
+    expect(api.getPartyLedger.mock.calls.length).toBeGreaterThan(loads);
+    expect(bar()).toBeNull();
+  });
+
+  it.each(['Sharma', 'Verma'])('starts again when reopened, then on %s', async (next) => {
+    await openPage('Sharma', 'Share ledger');
+    click(buttonByText('Cancel', bar()));
+    await closeDrawer();
+    click(rowButton(next, 'Share ledger'));
+    await flush();
+    expect(bodyText()).toContain(`Ledger - ${next}`);
+    expect(count()).toBe('3 selected');
+  });
+
+  it('starts nothing for an empty ledger', async () => {
+    await openPage('Sharma', 'Share ledger', async () => ledger(7, 'CUSTOMER', []));
+    expect(bodyText()).toContain('No ledger entries yet.');
+    expect(bar()).toBeNull();
     expect(selectButton()).toBeNull();
   });
 });

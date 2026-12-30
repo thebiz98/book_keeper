@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ListChecks } from 'lucide-react';
+import { Share2 } from 'lucide-react';
 import { api, errorMessage } from '@/api';
 import { exportFileName } from '@/api/sharePdf';
 import { useRowSelection } from '@/hooks/useRowSelection';
@@ -21,6 +21,8 @@ export interface PartyLedgerDrawerProps {
   /** null = closed. */
   partyId: number | null;
   onClose: () => void;
+  /** Start in share mode, every entry ticked, once per opening. */
+  startSharing?: boolean;
 }
 
 /** Ledger entries have no id: a row is selected by its position in one loaded ledger. */
@@ -29,7 +31,7 @@ interface LedgerRow {
   entry: PartyLedgerEntry;
 }
 
-export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, onClose }) => {
+export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, onClose, startSharing }) => {
   const [ledger, setLedger] = useState<PartyLedgerView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -42,6 +44,8 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
   /** The load the selected positions belong to. */
   const [selectionLoad, setSelectionLoad] = useState<{ ledger: PartyLedgerView; reloadKey: number } | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  /** The party whose `startSharing` is used up, until the drawer closes or changes party. */
+  const [autoSharedId, setAutoSharedId] = useState<number | null>(null);
 
   const selecting =
     selection.active &&
@@ -105,7 +109,15 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
     if (!ledger) return;
     setSelectionLoad({ ledger, reloadKey });
     selection.start();
+    selection.add(rows);
   };
+
+  // During render (safe to repeat, unlike an effect). The id checks skip another party's stale ledger.
+  if (autoSharedId !== null && autoSharedId !== partyId) setAutoSharedId(null);
+  if (startSharing && autoSharedId !== partyId && ledger && ledger.party.id === partyId) {
+    setAutoSharedId(partyId);
+    if (rows.length > 0) startSelecting();
+  }
 
   /** A ledger row that belongs to a bill opens that bill (id found through the bills list). */
   const openBill = (code: string, type: string) => {
@@ -128,6 +140,7 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
             className="w-full flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
           >
             <div className="flex flex-wrap items-center gap-2.5">
+              <span>Choose entries to share</span>
               <span role="status" data-testid="selected-count" className="font-semibold">
                 {selection.count} selected
               </span>
@@ -143,7 +156,7 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
                 Cancel
               </Button>
               <Button size="sm" disabled={selection.count === 0} onClick={() => setShareOpen(true)}>
-                Done
+                Share {selection.count} {selection.count === 1 ? 'entry' : 'entries'}
               </Button>
             </div>
           </div>
@@ -177,9 +190,9 @@ export const PartyLedgerDrawer: React.FC<PartyLedgerDrawerProps> = ({ partyId, o
                   title="Pick entries to save or share as PDF or image"
                   disabled={loading}
                   onClick={startSelecting}
-                  leftIcon={<ListChecks className="h-3.5 w-3.5" />}
+                  leftIcon={<Share2 className="h-3.5 w-3.5" />}
                 >
-                  Select
+                  Share
                 </Button>
               )}
             </div>

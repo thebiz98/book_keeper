@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLiveSearch, LIST_SEARCH_DEBOUNCE_MS } from '@/hooks/useLiveSearch';
-import { Users, Plus, Search, Pencil, User, Truck, BookOpen, Upload, Trash2 } from 'lucide-react';
+import { Users, Plus, Search, Pencil, User, Truck, BookOpen, Upload, Trash2, Share2 } from 'lucide-react';
 import { api, errorMessage } from '@/api';
 import { isAppError } from '@/api/errors';
 import type { DeletedPartyRow, PartyDeletePreview, PartyListRow, PartyType } from '@/types';
@@ -48,6 +48,7 @@ const emptyForm = (partyType: PartyType): PartyForm => ({
 export const PartiesPage: React.FC = () => {
   const [tab, setTab] = useState<PartyType>('CUSTOMER');
   const [ledgerId, setLedgerId] = useState<number | null>(null);
+  const [ledgerSharing, setLedgerSharing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deletedOpen, setDeletedOpen] = useState(false);
@@ -127,6 +128,11 @@ export const PartiesPage: React.FC = () => {
       savingRef.current = false;
       setIsSaving(false);
     }
+  };
+
+  const openLedger = (id: number, sharing: boolean) => {
+    setLedgerSharing(sharing);
+    setLedgerId(id);
   };
 
   const editParty = (p: PartyListRow) =>
@@ -261,8 +267,17 @@ export const PartiesPage: React.FC = () => {
                       <Button variant="ghost" size="xs" title="Edit" onClick={() => editParty(p)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button variant="ghost" size="xs" title="View Transaction History" onClick={() => setLedgerId(p.id)}>
+                      <Button variant="ghost" size="xs" title="View Transaction History" onClick={() => openLedger(p.id, false)}>
                         <BookOpen className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        title="Share ledger"
+                        aria-label="Share ledger"
+                        onClick={() => openLedger(p.id, true)}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
                   </TableCell>
@@ -273,7 +288,7 @@ export const PartiesPage: React.FC = () => {
         </Table>
       </div>
 
-      <PartyLedgerDrawer partyId={ledgerId} onClose={() => setLedgerId(null)} />
+      <PartyLedgerDrawer partyId={ledgerId} startSharing={ledgerSharing} onClose={() => setLedgerId(null)} />
 
       <Modal
         isOpen={form !== null}

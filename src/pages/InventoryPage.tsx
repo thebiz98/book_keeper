@@ -11,7 +11,7 @@ import {
   PackagePlus,
   Boxes,
   Trash2,
-  ListChecks,
+  Share2,
 } from 'lucide-react';
 import { api } from '@/api';
 import { errorMessage } from '@/api/errors';
@@ -272,9 +272,9 @@ export const InventoryPage: React.FC = () => {
               data-testid="select-items-button"
               title="Pick items to save or share as PDF or image"
               onClick={selection.start}
-              leftIcon={<ListChecks className="h-3.5 w-3.5" />}
+              leftIcon={<Share2 className="h-3.5 w-3.5" />}
             >
-              Select
+              Share
             </Button>
           )}
 
@@ -322,6 +322,7 @@ export const InventoryPage: React.FC = () => {
           className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-200"
         >
           <div className="flex flex-wrap items-center gap-2.5">
+            <span>Choose items to share</span>
             <span role="status" data-testid="selected-count" className="font-semibold">
               {selection.count} selected
             </span>
@@ -363,7 +364,7 @@ export const InventoryPage: React.FC = () => {
               Cancel
             </Button>
             <Button size="sm" disabled={selection.count === 0 || selectingAll} onClick={() => setShareOpen(true)}>
-              Done
+              Share {selection.count} {selection.count === 1 ? 'item' : 'items'}
             </Button>
           </div>
         </div>

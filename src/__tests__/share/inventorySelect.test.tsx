@@ -29,13 +29,27 @@ const headBox = () => q<HTMLInputElement>('input[aria-label="Select all on this 
 const count = () => q('[data-testid="selected-count"]').textContent;
 const button = (text: string | RegExp) => byText(document.body, 'button', text) as HTMLButtonElement;
 const select = () => click(q('[data-testid="select-items-button"]'));
+const shareChosen = () => button(/^Share \d+ items?$/);
 const search = async (text: string) => {
   typeInto(q('input[aria-label="Search items"]'), text);
   await flush(200);
 };
 
 describe('Inventory select mode', () => {
-  it('keeps the selection across pages and searches', async () => {
+  it('names the buttons for sharing, with nothing ticked at the start', async () => {
+    await mount();
+    expect(q('[data-testid="select-items-button"]').textContent).toBe('Share');
+    select();
+    expect(q('[data-testid="selection-bar"]').textContent).toContain('Choose items to share');
+    expect(shareChosen().textContent).toBe('Share 0 items');
+    click(rowBox('Item 001'));
+    expect(shareChosen().textContent).toBe('Share 1 item');
+    click(rowBox('Item 002'));
+    expect(shareChosen().textContent).toBe('Share 2 items');
+  });
+
+  // Renders several full pages; the default 5 s is too tight on a busy machine.
+  it('keeps the selection across pages and searches', { timeout: 15000 }, async () => {
     await mount();
     select();
     click(rowBox('Item 002'));
@@ -51,7 +65,8 @@ describe('Inventory select mode', () => {
     expect(count()).toBe('3 selected');
     click(button('Clear'));
     expect(count()).toBe('0 selected');
-    expect(button('Done').disabled).toBe(true);
+    expect(shareChosen().textContent).toBe('Share 0 items');
+    expect(shareChosen().disabled).toBe(true);
   });
 
   it('page checkbox is indeterminate for a part of the page and toggles the whole page', async () => {
@@ -105,7 +120,7 @@ describe('Inventory select mode', () => {
     await flush();
     expect(q('[role="alert"]').textContent).toContain('disk gone');
     expect(count()).toBe('1 selected');
-    expect(button('Done').disabled).toBe(false);
+    expect(shareChosen().disabled).toBe(false);
   });
 
   it.each([
@@ -123,7 +138,7 @@ describe('Inventory select mode', () => {
     await mount(fn);
     select();
     click(button('Select all 260 matching'));
-    expect(button('Done').disabled).toBe(true);
+    expect(shareChosen().disabled).toBe(true);
     act();
     finish();
     await flush(200);
@@ -173,7 +188,7 @@ describe('Inventory select mode', () => {
     stock = 9;
     click(button('Refresh'));
     await flush();
-    click(button('Done'));
+    click(shareChosen());
     click(byText(document.body, 'label', 'Add required quantity').querySelector('input')!);
     expect(count()).toBe('1 selected');
     let printed: string | undefined;

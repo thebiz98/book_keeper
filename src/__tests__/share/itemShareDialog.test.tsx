@@ -74,7 +74,7 @@ async function open({ lowStock = false, pick = ['Zed Pen', 'Apple Glue'] } = {})
   }
   click(q('[data-testid="select-items-button"]'));
   for (const name of pick) click(q(`input[aria-label="Select ${name}"]`));
-  click(byText(document.body, 'button', 'Done'));
+  click(byText(document.body, 'button', /^Share \d+ items?$/));
 }
 
 describe('Stock list share dialog', () => {
@@ -145,7 +145,7 @@ describe('Stock list share dialog', () => {
     await press('Close');
     expect(dialog()).toBeNull();
     expect(q('[data-testid="selected-count"]').textContent).toBe('2 selected');
-    click(byText(document.body, 'button', 'Done'));
+    click(byText(document.body, 'button', /^Share \d+ items?$/));
     expect(qty('Zed Pen').value).toBe('7');
   });
 
