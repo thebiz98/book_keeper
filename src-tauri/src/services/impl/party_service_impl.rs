@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use crate::core::contact_rules::check_phone;
 use crate::core::dtos::{DeleteMode, DeletePartyResult, DeletedPartyRow, PageRequest, Paginated, PartyDeletePreview};
 use crate::core::entities::{
     CreatePartyPayload, OpeningBalanceInput, Party, PartyListRow, PurchaseTransaction, SaleTransaction,
@@ -255,6 +256,7 @@ impl<U: UnitOfWork> PartyService for PartyServiceImpl<U> {
                 message: "Party name cannot be empty".to_string(),
             });
         }
+        check_phone(payload.phone.as_deref().unwrap_or(""))?;
 
         let mut tx = self.uow.begin_transaction()?;
         let party = Party {
@@ -298,6 +300,11 @@ impl<U: UnitOfWork> PartyService for PartyServiceImpl<U> {
 
         // FR-46 / Y3 / DD-90: every write to a deleted party is refused except restore.
         ensure_active_party(&party)?;
+        // Only a changed phone is checked, so an old invalid one never blocks other edits.
+        let new_phone = payload.phone.as_deref().unwrap_or("").trim();
+        if new_phone != party.phone.as_deref().unwrap_or("").trim() {
+            check_phone(new_phone)?;
+        }
         if payload.party_type != party.party_type {
             if party.opening_balance.is_some() {
                 return Err(validation(

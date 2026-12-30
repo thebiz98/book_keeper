@@ -52,7 +52,7 @@ fn psrch_02_rename_replaces_the_index_row() {
 fn psrch_03_multi_token_is_anded() {
     let (_db, svc) = setup();
     add(&svc, "Ramesh Kumar", Some("98765-43210"), PartyType::Customer);
-    add(&svc, "Ramesh Gupta", Some("11111"), PartyType::Customer);
+    add(&svc, "Ramesh Gupta", Some("9111111111"), PartyType::Customer);
     assert_eq!(names(&svc, "ram 987", None), vec!["Ramesh Kumar"]);
 }
 
