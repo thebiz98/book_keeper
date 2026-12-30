@@ -213,7 +213,7 @@ interface TextInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   autoSelectOnFocus?: boolean;         // When true, select() on focus for fast replacement
   prefixIcon?: React.ReactNode;
   suffixAction?: React.ReactNode;      // Clear button or hotkey badge
-  reformats?: boolean;                 // Rewrites its text on blur: no "Enter a number" check (DD-101)
+  allowNegative?: boolean;             // type="number" only: a leading "-" can be typed. Default true (DD-101)
 }
 
 interface NumericInputProps extends Omit<TextInputProps, 'onChange'> {
@@ -224,6 +224,8 @@ interface NumericInputProps extends Omit<TextInputProps, 'onChange'> {
   max?: number;
 }
 ```
+* `TextInput type="number"` renders a text box with `inputMode="decimal"`, drops `min`, `max` and `step`, and filters what is typed or pasted through `src/lib/numberText.ts` (DD-101). `NumericInput` allows `-` only when it has no `min` or a negative one.
+* **`NumberBox`** (`src/components/ui/NumberBox.tsx`): an unstyled text box for a value kept as a number, with the same filter. Props: the input attributes except `type`, plus `value: number | null`, `onChange(value: number | null)`, `blankZero?` (show 0 as empty) and `allowNegative?` (default false). It holds the typed text, so `0.` and `12.` survive. Used by `QuantityInput`, the bill edit tables and paid box, the New Purchase paid amount and added charge lines.
 
 #### 3. `Select` & `Combobox`
 ```typescript
@@ -335,6 +337,7 @@ interface QuantityInputProps {
 }
 ```
 * Displays live multiplier hint: `E.g., 2 Boxes × 10 = 20 PCS`.
+* The box is a `NumberBox`: blank means 0, which the caller refuses with its own message. There are no `min` or `allowDecimals` props (DD-101).
 
 #### 3. `StockStatusBadge`
 ```typescript
@@ -866,18 +869,19 @@ All rules stay in the backend (DD-56): the UI renders preview and guard fields a
 * **Dashboard → Inventory:** the low stock card's **Share** sends the one-shot nav param `shareLowStock` (low stock filter on, share mode).
 * **`PartyLedgerDrawer`:** **Share** adds checkboxes, every entry ticked, and a footer bar ("Choose entries to share", Select all, Clear, Cancel, Share N entries); settlement edit / delete are disabled. Entries have no id, so they are selected by position; the selection is dropped when the ledger reloads, the party changes or the drawer closes.
 * **Parties list:** the **Share ledger** icon on a row opens the drawer with `startSharing`, which starts share mode once per opening (not when the ledger has no entries).
+* **Parties list, opening a ledger:** clicking a row, or arrow keys and Enter, opens the party's ledger. The row icons keep their own actions.
 
 ## Field errors and contact checks (FR-62, DD-101)
 * **`useFieldErrors<K>(problems, { immediate })`** (`src/hooks/useFieldErrors.ts`). The form computes `problems` (field → message or null) from its current values on every render.
   * Returns `error(key)`, `onBlur(key)`, `changed(key?, ...linked)`, `setServerError(key, message)`, `formError`, `setFormError`, `submit()`, `reset()` and `formRef`.
   * `error(key)` is the backend error if there is one, else the problem once shown: after an edit and a blur, after `submit`, or while typing for keys in `immediate` (used when `phoneCannotRecover`).
   * `changed` runs on every edit: it drops the backend errors of `key` and `linked`, and the form message. `changed()` marks no field.
-  * `submit()` returns false when there is a problem or an unreadable number, shows every problem and focuses the first `aria-invalid` element inside `formRef`.
+  * `submit()` returns false when there is a problem, shows every problem and focuses the first `aria-invalid` element inside `formRef`.
   * `onBlur` does nothing when focus moves into `[data-form-actions]` or `[data-modal-close]`.
   * `reset()` runs when a form opens or switches record.
-* **`TextInput`, unreadable numbers.** A `type="number"` input with `validity.badInput` shows "Enter a number", on blur (same exception as above) or when `submit` sends it an `invalid` event. The `reformats` prop turns this off for inputs that rewrite their text on blur; `NumericInput` sets it.
+* **Number boxes** (DD-101): every number box is a text box with the shared filter in `src/lib/numberText.ts` (`cleanNumberText`, `parseNumberText`), so there is no unreadable-number state. A lone `-` or `.` is left to the form problems. See `TextInput` and `NumberBox` above.
 * **Used by:** the party dialog (`PartiesPage`), `PartySelector` inline create, the Shop Profile (`SettingsPage`), `ItemEditDrawer`, `ItemQuickCreateModal`, `BundleCreationModal`, `ChargeTypeQuickCreateModal`, `ExpenseForm`, `SettlementModal` and `StockAdjustmentForm`.
 * **Messages without the hook** clear on any edit: New Sale, New Purchase, the return forms, `BatchSettlementForm`, `LotPriceEditModal`, `OpeningQtyEditModal`, `SetStockDialog`, `SettlementEditModal`.
 * **Contact checks:** `src/lib/contactRules.ts` (`phoneProblem`, `phoneCannotRecover`, `taxIdProblem`). The saved value a form opened with is passed in, so an unchanged one is not checked. The Shop Profile upper-cases the tax ID as typed.
 * **Base unit lock:** `ItemEditDrawer` shows the backend's reason as a note under the locked box.
-* **Limit:** raw `<input type="number">` elements are not covered (New Purchase paid amount, bill edit tables and paid box, `QuantityInput`, added charge lines).
+* **Guard:** `components/numberBoxes.test.tsx` fails if any source file renders a raw `<input type="number">`.

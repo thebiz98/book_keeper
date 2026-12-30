@@ -594,6 +594,13 @@ Money and stock correctness after the owner's full review (HLD FR-53..FR-59, §1
   - Save with problems sends nothing and focuses the first invalid field.
   - Leaving a field for Save or Cancel shows nothing, because the new line would move the button and lose the click.
 - **Simple range checks are in the UI again** (amends DD-97, which moved the `itemForm` and `BundleCreationModal` rules to the backend), so the user is warned before Save: sale price, purchase price and service cost 0 or more, MRP above 0, opening stock and low stock level 0 or more, bundle multiplier above 1. The backend still decides. Rules that need stored data stay in the backend only.
-- **Unreadable numbers.** Text such as `5e` in a number field shows "Enter a number", and Save is refused. Before this the form read it as empty, so an existing opening balance could be removed silently.
-  - Known limit: raw number inputs are not covered (the New Purchase paid amount, the bill edit tables and paid box, `QuantityInput`, added charge lines).
+- **Number boxes are text boxes** (`inputMode="decimal"`) with one shared filter, `src/lib/numberText.ts`: digits and at most one decimal point. This covers `TextInput type="number"` (and so `NumericInput`), `NumberBox`, and the other decimal text boxes (cart, New Sale, sale summary, low stock level, share quantity). The Line Total boxes keep their own two-decimal rule.
+  - Why: a browser number box reports text like `5e` as empty. The app read that as 0 or blank, so a stock count of 0 could be saved.
+  - Spaces, commas and `₹` are dropped, so a pasted `₹1,200` becomes `1200`.
+  - A leading `-` can be typed only in boxes that allow it, where the form checks deal with negatives. The others refuse it.
+  - In the `TextInput` number fields of the forms, a lone `-` or `.` is refused by the form checks, never saved as empty or 0. A `NumberBox` reads it as blank.
+  - A guard test (`components/numberBoxes.test.tsx`) forbids raw `<input type="number">` elements.
+  - Arrow keys, the mouse wheel and spinner buttons no longer change values.
+  - Still true: a `NumericInput` left empty, or with a lone `.`, becomes 0, or its minimum on leaving the box.
+  - The New Purchase quantity is no longer forced to 0.001 while typing, so `0.5` can be typed. A blank or 0 quantity is refused with a message.
 - **Locked base unit.** When the backend refuses a unit change, the stored unit is shown, the box is locked and the reason is a note, not an error.

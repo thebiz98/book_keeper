@@ -408,7 +408,7 @@ The system runs locally on a Windows laptop without requiring any standalone dat
   * **Tax / GST ID.** Optional, on the Shop Profile. A 15-character GSTIN or a 10-character PAN. A changed value is saved in capitals.
   * **Old values.** A saved value that breaks these rules is checked only when changed. In a party import an invalid phone is a row error whatever the conflict strategy, so nothing is imported.
   * **Warnings.** A warning shows after the field is left or on Save, and goes away as soon as the value is valid. A phone that more typing cannot fix warns while typing. Save with problems sends nothing and moves to the first one. Messages from the backend go away when the value is edited.
-  * **Numbers.** Text that is not a number (such as `5e`) is refused with "Enter a number", never read as empty. Some number boxes are not covered yet (DD-101).
+  * **Numbers.** Number boxes accept only digits and one decimal point (a leading `-` only in some), so text like `5e` cannot be typed and is never read as empty or 0. A pasted `₹1,200` becomes `1200`. On the forms a lone `-` or `.` is refused with a message; some other boxes read it as blank, which may become 0 or their minimum (DD-101). Arrow keys and the mouse wheel no longer change values. A New Purchase quantity that is blank or 0 is refused with a message.
   * **Use case.** *Actor:* owner. *Trigger:* adding a supplier. *Steps:* New party → name → a phone with a digit missing → Tab. *Outcome:* the phone shows what is expected; adding the digit clears it; Save stores the party.
   * **Errors.** "Phone can only have digits, spaces, hyphens and a leading +91"; "Enter a 10-digit mobile number, or a landline with its STD code"; "Enter a 15-character GSTIN or a 10-character PAN".
 
