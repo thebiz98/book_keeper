@@ -37,7 +37,8 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
     React.useEffect(() => {
       setDisplayVal((prev) => {
         const typed = allowDecimals ? parseFloat(prev) : parseInt(prev, 10);
-        if (value === typed || (prev === '' && !value)) return prev;
+        // "." on the way to ".5" counts as empty.
+        if (value === typed || ((prev === '' || prev === '.') && !value)) return prev;
         return value !== undefined && value !== null ? String(value) : '';
       });
     }, [value, allowDecimals]);
@@ -46,7 +47,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       const raw = e.target.value;
       setDisplayVal(raw);
 
-      if (raw === '' || raw === '-') {
+      if (raw === '' || raw === '.' || raw === '-') {
         onChange(0);
         return;
       }
@@ -87,7 +88,7 @@ export const NumericInput = React.forwardRef<HTMLInputElement, NumericInputProps
       <TextInput
         ref={ref}
         type="number"
-        reformats
+        allowNegative={min === undefined || min < 0}
         value={displayVal}
         onChange={handleChange}
         onBlur={handleBlur}

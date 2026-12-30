@@ -9,11 +9,11 @@ import { SettlementModal } from '@/components/domain/SettlementModal';
 import { StockAdjustmentForm } from '@/components/domain/StockAdjustmentForm';
 import { ExpensesPage } from '@/pages/ExpensesPage';
 import { PartiesPage } from '@/pages/PartiesPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { __resetHotkeys } from '@/hooks/useHotkeys';
 import { installApi, flush, waitFor, click, setInput, bodyText, buttonByText } from './helpers';
 import { focus, blurTo } from '../hooks/fieldEvents';
 import { makeItem } from '../inventory/testHelpers';
-import type { PartyListRow } from '@/types';
 
 const errorOf = (el: Element) => document.getElementById(`${el.id}-error`)?.textContent ?? null;
 const byLabel = (text: string | RegExp) => {
@@ -39,16 +39,6 @@ function expectBad(el: Element, message: string) {
 function expectFine(el: Element) {
   expect(errorOf(el)).toBeNull();
   expect(el.getAttribute('aria-invalid')).toBeNull();
-}
-
-/** jsdom has no `badInput`: fake what a browser reports for text like "5e" (value ""). */
-function typeUnreadable(el: HTMLInputElement) {
-  Object.defineProperty(el, 'validity', { configurable: true, value: { badInput: true } });
-  setInput(el, '');
-}
-function typeReadable(el: HTMLInputElement, value: string) {
-  Object.defineProperty(el, 'validity', { configurable: true, value: { badInput: false } });
-  setInput(el, value);
 }
 
 beforeEach(() => {
@@ -393,40 +383,104 @@ describe('Stock adjustment form', () => {
   });
 });
 
-describe('Unreadable numbers (badInput)', () => {
-  const row: PartyListRow = {
-    id: 7, name: 'Ramesh', phone: null, partyType: 'CUSTOMER', notes: null, isActive: true, createdAt: '',
-    updatedAt: '', outstandingBalance: 500, transactionCount: 1,
-    openingBalance: { amount: 500, asOfDate: '2026-04-01', settledAmount: 0 },
-  } as PartyListRow;
-  const amount = () => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="number"]')!;
-
-  async function openEdit() {
-    const api = installApi({ listParties: [row], updateParty: undefined });
-    render(<PartiesPage />);
-    await waitFor(() => bodyText().includes('Ramesh'));
-    click(document.querySelector('button[title="Edit"]')!);
+describe('A lone "-" or "." is refused, never saved as empty or 0', () => {
+  /** Puts each lone character in the box: Save shows the message and sends nothing. */
+  async function refuses(box: () => HTMLInputElement, message: string, save: string | RegExp, call: ReturnType<typeof installApi>[string]) {
+    const before = box().value;
+    for (const text of ['-', '.']) {
+      setInput(box(), text);
+      expect(box().value).toBe(text);
+      await press(save);
+      expectBad(box(), message);
+      expect(call).not.toHaveBeenCalled();
+    }
+    setInput(box(), before);
+  }
+  const label = (text: string | RegExp) => () => byLabel(text);
+  const drawer = async (item: ReturnType<typeof makeItem> | null = null) => {
+    const api = installApi({ createItem: 5, updateItem: undefined, previewServiceCost: null, getItemLots: [] });
+    render(<ItemEditDrawer isOpen item={item} onClose={() => {}} onSaved={() => {}} />);
     await flush();
     return api;
-  }
+  };
 
-  it('warns on leaving the field, clears when readable again', async () => {
-    await openEdit();
-    focus(amount());
-    typeUnreadable(amount());
-    blurTo(document.querySelector<HTMLElement>('[role="dialog"] input')!);
-    expectBad(amount(), 'Enter a number');
-    typeReadable(amount(), '');
-    expectFine(amount());
+  it('item drawer: physical fields', async () => {
+    const api = await drawer();
+    setInput(byLabel('Item Name *'), 'Pen');
+    setInput(byLabel('Sale Price (₹) *'), '10');
+    await refuses(label('Sale Price (₹) *'), 'Enter a sale price', 'Save Item', api.createItem);
+    await refuses(label('MRP (₹, optional)'), 'Enter a number (leave empty for none)', 'Save Item', api.createItem);
+    await refuses(label('Low Stock Level (base units)'), 'Enter a number for the low stock level', 'Save Item', api.createItem);
+    await refuses(label('Opening Stock (optional)'), 'Enter a number', 'Save Item', api.createItem);
+    setInput(byLabel('Opening Stock (optional)'), '2');
+    await refuses(label(/^Purchase Price/), 'Enter a number', 'Save Item', api.createItem);
   });
 
-  it('Save does not send it as 0, even before the field is left', async () => {
-    const api = await openEdit();
-    focus(amount());
-    typeUnreadable(amount());
-    await press(/^Save/);
-    expect(api.updateParty).not.toHaveBeenCalled();
-    expectBad(amount(), 'Enter a number');
-    expect(document.activeElement).toBe(amount());
+  it('item drawer: service cost and component quantity', async () => {
+    const service = makeItem({ itemId: 2, itemType: 'SERVICE', baseUnit: 'PRINT' });
+    const api = installApi({
+      updateItem: undefined,
+      previewServiceCost: null,
+      getServiceComponents: [{ componentItemId: 1, name: 'Paper', baseUnit: 'SHEET', quantityPerUnit: 2, currentStock: 4 }],
+    });
+    render(<ItemEditDrawer isOpen item={service} onClose={() => {}} onSaved={() => {}} />);
+    await flush();
+    await refuses(label('Service cost (₹/unit, optional)'), 'Enter a number (leave empty for none)', 'Save Changes', api.updateItem);
+    await refuses(() => byTid('component-qty'), 'Enter a number for the component quantity', 'Save Changes', api.updateItem);
+    setInput(byTid('component-qty'), '.5');
+    expectFine(byTid('component-qty'));
+    await press('Save Changes');
+    expect(api.updateItem.mock.calls[0][1]).toMatchObject({ components: [{ componentItemId: 1, quantityPerUnit: 0.5 }] });
+  });
+
+  it('item quick create', async () => {
+    const api = installApi({ createItem: 5 });
+    render(<ItemQuickCreateModal isOpen initialName="Pen" withStock onClose={() => {}} onCreated={() => {}} />);
+    await flush();
+    setInput(byTid('quick-item-price'), '10');
+    setInput(byTid('quick-item-stock'), '2');
+    setInput(byTid('quick-item-cost'), '3');
+    await refuses(() => byTid('quick-item-mrp'), 'Enter a number (leave empty for none)', /^Save/, api.createItem);
+    await refuses(() => byTid('quick-item-price'), 'Enter a sale price', /^Save/, api.createItem);
+    await refuses(() => byTid('quick-item-stock'), 'Enter the stock on hand', /^Save/, api.createItem);
+    await refuses(() => byTid('quick-item-cost'), 'Enter the purchase price', /^Save/, api.createItem);
+  });
+
+  it('bundle dialog', async () => {
+    const api = installApi({ getBundleSuggestions: [], createBundle: {} });
+    render(<BundleCreationModal isOpen onClose={() => {}} initialItemId={1} />);
+    await flush();
+    setInput(byLabel('Bundle Name *'), 'Box');
+    await refuses(label('Multiplier (PCS per Bundle) *'), 'Enter a number for the multiplier', 'Create Bundle', api.createBundle);
+    await refuses(label('Bundle Sale Price (₹)'), 'Enter a number (or leave empty)', 'Create Bundle', api.createBundle);
+    await refuses(label('Bundle MRP (₹)'), 'Enter a number (or leave empty)', 'Create Bundle', api.createBundle);
+  });
+
+  it('charge type dialog', async () => {
+    const api = installApi({ createChargeType: {} });
+    render(<ChargeTypeQuickCreateModal isOpen initialName="Freight" side="SALE" onClose={() => {}} onCreated={() => {}} />);
+    await flush();
+    await refuses(() => byTid('charge-type-default'), 'Must be greater than 0 (or leave empty)', /^Save/, api.createChargeType);
+  });
+
+  it('party opening balance', async () => {
+    const api = installApi({ listParties: [], createParty: 5 });
+    render(<PartiesPage />);
+    click(buttonByText(/Add Party/));
+    await flush();
+    setInput(document.querySelector('[role="dialog"] input')!, 'Ramesh');
+    await refuses(label(/owes you/), 'Opening balance must be a number', /^Save/, api.createParty);
+  });
+
+  it('settings opening cash', async () => {
+    const api = installApi({
+      getShopSettings: { id: 1, shopName: 'Shop', phone: null, address: null, taxId: null, openingCash: 500 },
+      getAppConfig: { backupDirectory: 'C:/b', defaultBackupDirectory: 'C:/b' },
+      listBackups: [],
+      updateShopSettings: undefined,
+    });
+    render(<SettingsPage />);
+    await waitFor(() => byTid('opening-cash').value === '500');
+    await refuses(() => byTid('opening-cash'), 'Opening cash must be a number', /Save/, api.updateShopSettings);
   });
 });

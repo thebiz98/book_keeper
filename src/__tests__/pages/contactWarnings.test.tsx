@@ -52,7 +52,7 @@ describe('Party dialog warnings', () => {
   const inputs = () => Array.from(dlg().querySelectorAll('input'));
   const name = () => inputs()[0];
   const phone = () => inputs()[1];
-  const amount = () => dlg().querySelector<HTMLInputElement>('input[type="number"]')!;
+  const amount = () => dlg().querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
   const date = () => dlg().querySelector<HTMLInputElement>('input[type="date"]')!;
   const save = async () => {
     click(buttonByText(/^Save/, dlg()));

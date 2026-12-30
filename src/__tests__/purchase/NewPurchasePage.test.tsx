@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render } from '../testUtils';
-import { click, flush, installApi, key, makeItem, typeInto, byText } from '../inventory/testHelpers';
+import { click, flush, installApi, key, makeItem, typeInto, byText, inputByLabel } from '../inventory/testHelpers';
 import type { ItemSearchResult } from '@/types';
 import { fakeBillPreview } from '../pages/helpers';
+import { typeKeys } from '../components/typeKeys';
 
 /**
  * DD-56: the screen shows what `preview_purchase` returns. The double here only supplies totals
@@ -47,9 +48,9 @@ async function addBoxLine(container: HTMLElement, cost = '100') {
   act(() => pickItem(makeItem({ bundles: [box] })));
   const unit = container.querySelector('select') as HTMLSelectElement;
   typeInto(unit, '5');
-  const qty = container.querySelector('input[type="number"][step="any"]') as HTMLInputElement;
+  const qty = container.querySelector('#purchase-qty') as HTMLInputElement;
   typeInto(qty, '4');
-  const costInput = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="number"]')).find((i) =>
+  const costInput = Array.from(container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')).find((i) =>
     (i.id && container.querySelector(`label[for="${i.id}"]`)?.textContent?.includes('Purchase Price'))
   ) as HTMLInputElement;
   typeInto(costInput, cost);
@@ -77,7 +78,7 @@ describe('NewPurchasePage', () => {
     const { act } = await import('react');
     act(() => pickItem(makeItem({ bundles: [box] })));
     typeInto(container.querySelector('select') as HTMLSelectElement, '5');
-    typeInto(container.querySelector('input[type="number"][step="any"]') as HTMLInputElement, '4');
+    typeInto(container.querySelector('#purchase-qty') as HTMLInputElement, '4');
     expect(container.textContent).toContain('4 Box × 25 = 100 PCS');
 
     await addBoxLine(container, '100');
@@ -219,7 +220,7 @@ describe('NewPurchasePage', () => {
     const { act } = await import('react');
     act(() => pickItem(makeItem()));
     await flush(10); // picking focuses Quantity on the next tick
-    const cost = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="number"]')).find((i) =>
+    const cost = Array.from(container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')).find((i) =>
       container.querySelector(`label[for="${i.id}"]`)?.textContent?.includes('Purchase Price')
     ) as HTMLInputElement;
     typeInto(cost, '12.5');
@@ -234,6 +235,76 @@ describe('NewPurchasePage', () => {
     await flush(10);
     expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(1);
     expect(document.activeElement).toBe(container.querySelector('[data-testid="stub-search"]'));
+  });
+
+  describe('number boxes', () => {
+    const qtyBox = (c: HTMLElement) => c.querySelector('#purchase-qty') as HTMLInputElement;
+    const price = (c: HTMLElement) => c.querySelector('#purchase-price') as HTMLInputElement;
+    const total = (c: HTMLElement) => c.querySelector('#purchase-total') as HTMLInputElement;
+    const picked = async () => {
+      const r = mount();
+      await flush();
+      const { act } = await import('react');
+      act(() => pickItem(makeItem()));
+      await flush(10);
+      return r;
+    };
+
+    it('quantity: "0.5" can be typed key by key, "5e" stays 5', async () => {
+      const { container } = await picked();
+      typeKeys(qtyBox(container), '0.5');
+      expect(qtyBox(container).value).toBe('0.5');
+      typeKeys(qtyBox(container), '5e');
+      expect(qtyBox(container).value).toBe('5');
+    });
+
+    it('a blank or 0 quantity is refused, not turned into 0.001', async () => {
+      const { container } = await picked();
+      typeInto(price(container), '10');
+      for (const text of ['', '0']) {
+        typeInto(qtyBox(container), text);
+        expect(qtyBox(container).value).toBe(text);
+        click(byText(container, 'button', /Add Line/));
+        expect(container.textContent).toContain('Quantity must be greater than 0');
+        expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(0);
+      }
+    });
+
+    it('a lone "-" or "." as the purchase price is refused with a message', async () => {
+      const { container } = await picked();
+      for (const text of ['-', '.']) {
+        typeInto(price(container), text);
+        expect(price(container).value).toBe(text);
+        click(byText(container, 'button', /Add Line/));
+        expect(container.textContent).toContain('Enter a unit cost (0 or more)');
+        expect(container.querySelectorAll('[data-testid="purchase-line"]').length).toBe(0);
+      }
+    });
+
+    it('retyping the quantity after a line total keeps the price', async () => {
+      const { container } = await picked();
+      typeInto(qtyBox(container), '4');
+      typeInto(total(container), '1000');
+      typeKeys(qtyBox(container), '0.5');
+      expect(price(container).value).toBe('250.00');
+      expect(total(container).value).toBe('125.00');
+    });
+
+    it('paid amount: "0.5" and "5e" as typed', async () => {
+      const { container } = await picked();
+      click(byText(container, 'button', 'PARTIAL'));
+      const paid = () => container.querySelector('input[aria-label="Paid amount"]') as HTMLInputElement;
+      expect(paid().value).toBe('');
+      typeKeys(paid(), '0.5');
+      expect(paid().value).toBe('0.5');
+      typeKeys(paid(), '5e');
+      expect(paid().value).toBe('5');
+      click(byText(container, 'button', 'UNPAID'));
+      expect(paid().value).toBe('0');
+      expect(paid().disabled).toBe(true);
+      click(byText(container, 'button', 'PARTIAL'));
+      expect(paid().value).toBe('5');
+    });
   });
 
   describe('Line Total box (FR-47, DD-82)', () => {
@@ -334,7 +405,7 @@ describe('NewPurchasePage', () => {
     await flush(60);
     expect(document.body.textContent).toContain('Create Packaging Bundle');
     typeInto(container.querySelector('input[placeholder^="e.g. Box"]') as HTMLInputElement, 'Dozen');
-    typeInto(container.querySelector('input[type="number"][min="2"]') as HTMLInputElement, '12');
+    typeInto(inputByLabel(container, /Multiplier/), '12');
     click(byText(container, 'button', /Create Bundle/));
     await flush();
     expect(api.createBundle).toHaveBeenCalledWith(expect.objectContaining({ itemId: 1, bundleName: 'Dozen', unitsPerBundle: 12 }));

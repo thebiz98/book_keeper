@@ -379,7 +379,7 @@ describe('Bundles sub-table', () => {
     click(byText(container, 'button', /Add Bundle/));
     await flush(60);
     typeInto(container.querySelector('input[placeholder^="e.g. Box"]') as HTMLInputElement, 'Box');
-    typeInto(container.querySelector('input[type="number"][min="2"]') as HTMLInputElement, '50');
+    typeInto(inputByLabel(container, /Multiplier/), '50');
     click(byText(container, 'button', /Create Bundle/));
     await flush();
     expect(api.createBundle).toHaveBeenCalledWith({
@@ -400,7 +400,7 @@ describe('Bundles sub-table', () => {
     click(container.querySelector('button[aria-label="Edit bundle Dozen"]') as HTMLElement);
     await flush(60);
     expect(document.body.textContent).toContain('Edit Packaging Bundle');
-    typeInto(container.querySelector('input[type="number"][min="2"]') as HTMLInputElement, '10');
+    typeInto(inputByLabel(container, /Multiplier/), '10');
     click(byText(container, 'button', /Save Bundle/));
     await flush();
     expect(api.updateBundle).toHaveBeenCalledWith(7, {
@@ -437,9 +437,9 @@ describe('Set stock entry points (DD-40)', () => {
     click(container.querySelector('[aria-label="Set stock for Classmate Notebook"]') as HTMLElement);
     await flush();
     expect(container.textContent).toContain('Set stock on hand');
-    const input = container.querySelector('input[type="number"]') as HTMLInputElement;
+    const input = container.querySelector('input[inputmode="decimal"]') as HTMLInputElement;
     typeInto(input, '8');
-    typeInto(container.querySelectorAll('input[type="number"]')[1], '4');
+    typeInto(container.querySelectorAll('input[inputmode="decimal"]')[1], '4');
     for (let i = 0; i < 3; i++) await flush(120); // the stock preview comes back
     click(byText(container, 'button', /Save stock/));
     await flush();

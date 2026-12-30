@@ -1,6 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface TextInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -9,8 +10,8 @@ export interface TextInputProps extends React.InputHTMLAttributes<HTMLInputEleme
   prefixIcon?: React.ReactNode;
   suffixAction?: React.ReactNode;
   onClear?: () => void;
-  /** The input rewrites its own text on blur (NumericInput), so an unreadable number never stays. */
-  reformats?: boolean;
+  /** type="number" only: whether a leading "-" can be typed. */
+  allowNegative?: boolean;
 }
 
 export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
@@ -25,10 +26,13 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
       onClear,
       onFocus,
       onBlur,
-      onInput,
-      onInvalid,
+      onChange,
       type,
-      reformats,
+      allowNegative = true,
+      inputMode,
+      min,
+      max,
+      step,
       id,
       value,
       ...props
@@ -38,17 +42,17 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
     const generatedId = React.useId();
     const inputId = id || generatedId;
 
-    // A number input reports value "" for text like "5e" or "-", which the form reads as empty.
-    const [badInput, setBadInput] = React.useState(false);
-    React.useEffect(() => setBadInput(false), [value]);
-    const isBad = (el: HTMLInputElement) => type === 'number' && !reformats && !!el.validity?.badInput;
-    const shownError = badInput ? 'Enter a number' : error;
-
-    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
-      // Not when leaving for Cancel / Save / Close: the text would move the button (see useFieldErrors).
-      const leaving = e.relatedTarget?.closest('[data-form-actions], [data-modal-close]');
-      if (!leaving && isBad(e.currentTarget)) setBadInput(true);
-      onBlur?.(e);
+    // Not the browser's number box: that reports "" for text like "5e", which reads as empty.
+    const isNumber = type === 'number';
+    const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (isNumber) {
+        const raw = e.target.value;
+        const cleaned = cleanNumberText(raw, allowNegative, String(value ?? ''));
+        // Refused: the controlled value puts the old text back.
+        if (cleaned === null) return;
+        if (cleaned !== raw) e.target.value = cleaned;
+      }
+      onChange?.(e);
     };
 
     const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
@@ -77,28 +81,22 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
           <input
             ref={ref}
             id={inputId}
-            type={type}
+            type={isNumber ? 'text' : type}
+            inputMode={inputMode ?? (isNumber ? 'decimal' : undefined)}
+            min={isNumber ? undefined : min}
+            max={isNumber ? undefined : max}
+            step={isNumber ? undefined : step}
             value={value}
-            data-reformats={reformats ? '' : undefined}
-            aria-invalid={shownError ? true : undefined}
-            aria-describedby={shownError ? `${inputId}-error` : undefined}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${inputId}-error` : undefined}
             onFocus={handleFocus}
-            onBlur={handleBlur}
-            // onInput, not onChange: React reports no change while the value stays "".
-            onInput={(e) => {
-              if (!isBad(e.currentTarget)) setBadInput(false);
-              onInput?.(e);
-            }}
-            // Sent by useFieldErrors.submit (the field may not have been left yet).
-            onInvalid={(e) => {
-              if (isBad(e.currentTarget)) setBadInput(true);
-              onInvalid?.(e);
-            }}
+            onBlur={onBlur}
+            onChange={handleChange}
             className={cn(
               'w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm px-3 py-1.5 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:bg-slate-50 dark:disabled:bg-slate-800 transition-colors',
               prefixIcon ? 'pl-8' : '',
               suffixAction || onClear ? 'pr-8' : '',
-              shownError && 'border-rose-500 focus:ring-rose-500 focus:border-rose-500',
+              error && 'border-rose-500 focus:ring-rose-500 focus:border-rose-500',
               className
             )}
             {...props}
@@ -116,9 +114,9 @@ export const TextInput = React.forwardRef<HTMLInputElement, TextInputProps>(
             <div className="absolute right-2.5 flex items-center">{suffixAction}</div>
           )}
         </div>
-        {shownError && (
+        {error && (
           <p id={`${inputId}-error`} role="alert" className="text-xs text-rose-600 dark:text-rose-400 mt-0.5">
-            {shownError}
+            {error}
           </p>
         )}
       </div>

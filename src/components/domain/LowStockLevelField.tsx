@@ -5,6 +5,7 @@ import { api } from '@/api';
 import { errorMessage } from '@/api/errors';
 import type { ItemSearchResult } from '@/types';
 import { Button } from '../ui/Button';
+import { cleanNumberText } from '@/lib/numberText';
 
 export interface LowStockLevelFieldProps {
   itemId: number;
@@ -116,7 +117,9 @@ export const LowStockLevelField: React.FC<LowStockLevelFieldProps> = ({
           value={draft}
           disabled={saving}
           onChange={(e) => {
-            setDraft(e.target.value);
+            const text = cleanNumberText(e.target.value, true, draft);
+            if (text === null) return;
+            setDraft(text);
             if (error) setError(null);
           }}
           onKeyDown={(e) => {

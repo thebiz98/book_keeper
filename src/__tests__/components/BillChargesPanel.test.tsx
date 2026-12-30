@@ -7,6 +7,7 @@ import { setApiClient } from '@/api';
 import { __resetHotkeys } from '@/hooks/useHotkeys';
 import type { ApiClient } from '@/types';
 import { waitFor, flush, click, setInput, buttonByText } from '../pages/helpers';
+import { typeKeys } from './typeKeys';
 
 const q = (sel: string) => document.querySelector<HTMLElement>(sel);
 const tid = (id: string) => q(`[data-testid="${id}"]`);
@@ -113,6 +114,48 @@ describe('BillChargesPanel', () => {
     expect(tid('charge-type-name')).toBeNull();
     expect(createSpy).not.toHaveBeenCalled();
     expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('an added line: applied on Enter only; a refused or blank amount restores the old one', async () => {
+    const onUpdate = vi.fn((_key: number, amount: number) => amount > 0);
+    render(
+      <BillChargesPanel
+        side="SALE"
+        lines={[{ key: 1, chargeTypeId: 1, name: 'Transport', effect: 'CHARGE', amount: 50 }]}
+        onAdd={() => true}
+        onUpdateAmount={onUpdate}
+        onRemove={() => {}}
+        onDone={() => {}}
+      />
+    );
+    const amount = () => q('input[aria-label="Transport amount"]') as HTMLInputElement;
+    const enter = () => {
+      act(() => amount().focus());
+      key(amount(), 'Enter');
+    };
+    for (const text of ['', '.', '0']) {
+      setInput(amount(), text);
+      enter();
+      expect(amount().value).toBe('50');
+    }
+    onUpdate.mockClear();
+    typeKeys(amount(), '5e.5');
+    expect(amount().value).toBe('5.5');
+    expect(onUpdate).not.toHaveBeenCalled();
+    enter();
+    expect(onUpdate).toHaveBeenCalledWith(1, 5.5);
+  });
+
+  it.each(['-', '.'])('a lone "%s" as the new charge amount is refused with a message', async (text) => {
+    const { ref, onAdd } = setup();
+    act(() => ref.current!.open());
+    await waitFor(() => !!tid('charge-type-input'));
+    key(await typeText('cash'), 'Enter');
+    await waitFor(() => !!tid('charge-amount'));
+    setInput(tid('charge-amount')!, text);
+    key(tid('charge-amount')!, 'Enter');
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('greater than 0');
   });
 
   it('rejects a zero amount without adding', async () => {

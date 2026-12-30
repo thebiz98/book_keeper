@@ -66,7 +66,7 @@ describe('StockAdjustmentModal (item search)', () => {
     click(buttonByText('Apply Adjustment'));
     await flush();
     expect(api.createStockAdjustment).not.toHaveBeenCalled();
-    const nums = document.querySelectorAll('input[type="number"]');
+    const nums = document.querySelectorAll('input[inputmode="decimal"]');
     setInput(nums[0], '2.5'); // quantity
     setInput(nums[1], '12.75'); // unit cost
     await settle();
@@ -96,7 +96,7 @@ describe('StockAdjustmentModal (item search)', () => {
     setInput(selects()[1], 'UNRECORDED_STOCK');
     await flush();
     expect((selects()[0] as HTMLSelectElement).value).toBe('INCREASE');
-    const nums = document.querySelectorAll('input[type="number"]');
+    const nums = document.querySelectorAll('input[inputmode="decimal"]');
     setInput(nums[0], '2');
     setInput(nums[1], '10');
     await settle();
@@ -153,7 +153,7 @@ describe('StockAdjustmentModal found stock (DD-92)', () => {
     await settle();
     const reasons = Array.from((selects()[1] as HTMLSelectElement).options).map((o) => o.value);
     expect(reasons).toEqual(['UNRECORDED_STOCK', 'COUNT_CORRECTION']);
-    const nums = document.querySelectorAll('input[type="number"]');
+    const nums = document.querySelectorAll('input[inputmode="decimal"]');
     setInput(nums[1], '0');
     await settle();
     expect(api.previewStockAdjustment.mock.calls.at(-1)![0]).toMatchObject({ quantity: 1, unitCost: 0 });

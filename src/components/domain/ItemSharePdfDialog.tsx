@@ -12,6 +12,7 @@ import { isService } from '@/lib/itemKind';
 import type { ItemSearchResult } from '@/types';
 import { parseOptional } from './formUtils';
 import { SharePdfDialog } from './SharePdfDialog';
+import { cleanNumberText } from '@/lib/numberText';
 
 const FIELD_LABELS: [keyof ItemListFields, string][] = [
   ['salePrice', 'Sale price'],
@@ -125,7 +126,8 @@ export const ItemSharePdfDialog: React.FC<ItemSharePdfDialogProps> = ({ isOpen, 
                           autoComplete="off"
                           value={typed.get(item.itemId) ?? ''}
                           onChange={(e) => {
-                            const value = e.target.value;
+                            const value = cleanNumberText(e.target.value, true, typed.get(item.itemId) ?? '');
+                            if (value === null) return;
                             setTyped((prev) => new Map(prev).set(item.itemId, value));
                           }}
                           error={isValid(n) ? undefined : 'Enter 0 or more'}

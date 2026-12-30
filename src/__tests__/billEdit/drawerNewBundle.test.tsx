@@ -1,3 +1,4 @@
+import { inputByLabel } from '../inventory/testHelpers';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render } from '../testUtils';
 import { installApi, flush, waitFor, click, setInput, fakeBillPreview } from '../pages/helpers';
@@ -92,7 +93,7 @@ describe.each([{ kind: 'PURCHASE' as const }, { kind: 'SALE' as const }])('$kind
     setInput(qa(UNIT)[0], NEW_BUNDLE);
     await settle();
     setInput(document.querySelector('input[placeholder^="e.g. Box"]')!, 'Carton');
-    setInput(document.querySelector('input[type="number"][min="2"]')!, '20');
+    setInput(inputByLabel(document.body, /Multiplier/), '20');
     const create = Array.from(document.querySelectorAll('button')).find((b) => /Create Bundle/.test(b.textContent ?? ''))!;
     click(create);
     await settle();

@@ -9,7 +9,8 @@ export type ItemField =
   | 'initialStock'
   | 'initialCost'
   | 'lowStockThreshold'
-  | 'serviceCost';
+  | 'serviceCost'
+  | 'components';
 
 /** Backend ValidationError `details.field` -> form field. Category/barcode are not in the item UI (D5). */
 export const FIELD_MAP: Record<string, ItemField> = {
@@ -35,6 +36,7 @@ export interface ItemFormInput {
   initialCost: string;
   /** Service form only (FR-36). */
   serviceCost?: string;
+  componentQtys?: string[];
 }
 
 export type ItemFormMode =
@@ -86,6 +88,9 @@ export function validateItemForm(
   else if (service && negative(svcCostVal)) errs.serviceCost = 'Service cost must be a number that is 0 or more';
   if (!service && notNumber(mrpVal)) errs.mrp = 'Enter a number (leave empty for none)';
   else if (!service && mrpVal !== null && mrpVal <= 0) errs.mrp = 'MRP must be greater than 0 (leave it empty for no MRP)';
+  if (service && input.componentQtys?.some((q) => notNumber(parseOptional(q)))) {
+    errs.components = 'Enter a number for the component quantity';
+  }
   if (mode === 'create') {
     if (notNumber(stockVal)) errs.initialStock = 'Enter a number';
     if (notNumber(costVal)) errs.initialCost = 'Enter a number';

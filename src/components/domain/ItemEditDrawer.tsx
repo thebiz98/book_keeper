@@ -57,7 +57,17 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
   const [components, setComponents] = useState<ComponentRow[]>([]);
   const isService = isEdit ? item.itemType === 'SERVICE' : kind === 'SERVICE';
   const check = validateItemForm(
-    { name, baseUnit, mrp, price, lowStock, initialStock, initialCost, serviceCost },
+    {
+      name,
+      baseUnit,
+      mrp,
+      price,
+      lowStock,
+      initialStock,
+      initialCost,
+      serviceCost,
+      componentQtys: components.map((c) => c.qty),
+    },
     isService ? 'service' : isEdit ? 'edit' : 'create'
   );
   const fields = useFieldErrors<ItemField>(isOpen ? check.errors : {});
@@ -380,6 +390,7 @@ export const ItemEditDrawer: React.FC<ItemEditDrawerProps> = ({
             }}
             serviceCost={serviceCost}
             serviceItemId={item?.itemId}
+            qtyError={fields.error('components')}
           />
         )}
 

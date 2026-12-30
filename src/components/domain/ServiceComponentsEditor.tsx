@@ -29,6 +29,8 @@ export interface ServiceComponentsEditorProps {
   serviceCost: string;
   /** The service being edited (cannot be its own component). */
   serviceItemId?: number;
+  /** Shown under the rows whose quantity is not a number. */
+  qtyError?: string;
 }
 
 const money = (n: number) => `₹${n.toFixed(2)}`;
@@ -43,6 +45,7 @@ export const ServiceComponentsEditor: React.FC<ServiceComponentsEditorProps> = (
   onChange,
   serviceCost,
   serviceItemId,
+  qtyError,
 }) => {
   const [hint, setHint] = useState<string | null>(null);
 
@@ -91,6 +94,7 @@ export const ServiceComponentsEditor: React.FC<ServiceComponentsEditorProps> = (
                   value={r.qty}
                   onChange={(e) => onChange(rows.map((x) => (x.itemId === r.itemId ? { ...x, qty: e.target.value } : x)))}
                   className="px-2 py-1 text-right font-mono"
+                  error={Number.isNaN(Number(r.qty)) ? qtyError : undefined}
                 />
               </div>
               <span className="w-14 text-xs text-slate-500">{r.baseUnit}</span>

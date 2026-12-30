@@ -29,6 +29,7 @@ import { Select } from '@/components/ui/Select';
 import { EntryField } from '@/components/ui/EntryField';
 import { NEW_BUNDLE, NEW_BUNDLE_LABEL } from '@/lib/bundleSentinel';
 import { TextInput } from '@/components/ui/TextInput';
+import { NumberBox } from '@/components/ui/NumberBox';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/Table';
 import {
   prefillFromLocation,
@@ -558,8 +559,6 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
             baseUnit={selectedItem?.baseUnit ?? 'PCS'}
             unitsPerBundle={unitsPerBundle}
             bundleName={selectedBundle?.bundleName}
-            min={0.001}
-            allowDecimals
             hideConversion
             disabled={!selectedItem}
           />
@@ -801,14 +800,14 @@ export const NewPurchasePage: React.FC<NewPurchasePageProps> = ({
 
             <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 text-xs">
               <span className="text-slate-400">Paid: ₹</span>
-              <input
-                type="number"
+              <NumberBox
+                // A new box per mode: typed text must not carry over to the computed figure.
+                key={paymentStatus === 'PARTIAL' ? 'typed' : 'computed'}
                 aria-label="Paid amount"
-                min={0}
-                step="any"
                 disabled={paymentStatus !== 'PARTIAL'}
-                value={paymentStatus === 'PARTIAL' ? paidInput || '' : paid}
-                onChange={(e) => setPaidInput(parseFloat(e.target.value) || 0)}
+                value={paymentStatus === 'PARTIAL' ? paidInput : paid}
+                blankZero={paymentStatus === 'PARTIAL'}
+                onChange={(v) => setPaidInput(v ?? 0)}
                 className="w-24 bg-transparent font-mono font-bold text-right focus:outline-none disabled:opacity-60"
               />
             </div>

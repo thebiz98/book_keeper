@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render } from '../testUtils';
 import { installApi, flush, waitFor, click, setInput, buttonByText, bodyText, fakeBillPreview } from '../pages/helpers';
 import { BillDetailDrawer } from '@/components/domain/BillDetailDrawer';
+import { typeKeys } from '../components/typeKeys';
 import { purchaseDetail, purchaseGuard, search, INK, getItem } from './fixtures';
 import type { BillEditGuard } from '@/types';
 
@@ -77,6 +78,22 @@ describe('BillDetailDrawer purchase edit (C1, DD-57)', () => {
     expect(onChanged).toHaveBeenCalled();
     expect(document.querySelector('[data-testid="purchase-edit-form"]')).toBeNull(); // back to view mode
     expect(bodyText()).toContain('Bill updated');
+  });
+
+  it('quantity, price and paid amount take "0.5" key by key and never "5e"', async () => {
+    mount();
+    await openEdit();
+    for (const sel of ['input[aria-label="Quantity Ink"]', 'input[aria-label="Purchase Price Ink"]']) {
+      typeKeys(q(sel), '0.5');
+      expect(q(sel).value).toBe('0.5');
+      typeKeys(q(sel), '5e');
+      expect(q(sel).value).toBe('5');
+    }
+    click(buttonByText('PARTIAL'));
+    const paid = () => q('input[aria-label="Paid amount"]');
+    typeKeys(paid(), '0.5');
+    expect(paid().value).toBe('0.5');
+    await settle();
   });
 
   it('adds a line that needs a price, and sends it without a lot id', async () => {

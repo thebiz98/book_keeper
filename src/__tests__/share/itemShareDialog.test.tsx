@@ -115,7 +115,13 @@ describe('Stock list share dialog', () => {
     expect(column('required')).toEqual(['12.5 PCS', '0 PCS']);
   });
 
-  it.each(['-1', 'abc'])('blocks Save and Share on "%s" until fixed or the toggle is off', async (bad) => {
+  it('letters cannot be typed as a required quantity', async () => {
+    await open({ lowStock: true });
+    typeInto(qty('Zed Pen'), 'abc');
+    expect(qty('Zed Pen').value).toBe('');
+  });
+
+  it.each(['-1', '.'])('blocks Save and Share on "%s" until fixed or the toggle is off', async (bad) => {
     await open({ lowStock: true });
     typeInto(qty('Zed Pen'), bad);
     expect(q('[role="alert"]').textContent).toBe('Enter 0 or more');

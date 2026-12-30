@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '../testUtils';
-import { byText, click, flush, installApi, key, typeInto } from './testHelpers';
+import { byText, click, flush, installApi, key, typeInto, inputByLabel } from './testHelpers';
 import { BundleCreationModal } from '@/components/domain/BundleCreationModal';
 
 const suggestions = [
@@ -25,7 +25,7 @@ function mount(over: Record<string, unknown> = {}, props: Record<string, unknown
 }
 
 const nameInput = (c: HTMLElement) => c.querySelector('input[placeholder^="e.g. Box"]') as HTMLInputElement;
-const multInput = (c: HTMLElement) => c.querySelector('input[type="number"][min="2"]') as HTMLInputElement;
+const multInput = (c: HTMLElement) => inputByLabel(c, /Multiplier/);
 
 describe('BundleCreationModal', () => {
   it('filters dynamic suggestions as the user types and fills name + multiplier, focusing price', async () => {
@@ -61,7 +61,7 @@ describe('BundleCreationModal', () => {
     await flush(60);
     typeInto(nameInput(container), 'Box');
     typeInto(multInput(container), '50');
-    const nums = container.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const nums = container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]');
     typeInto(nums[1], '70');
     typeInto(nums[2], '80');
     typeInto(container.querySelector('input[placeholder^="Scan outer"]') as HTMLInputElement, ' 123 ');
