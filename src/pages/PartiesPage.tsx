@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { useLiveSearch, LIST_SEARCH_DEBOUNCE_MS } from '@/hooks/useLiveSearch';
+import { useGridKeyboardNav } from '@/hooks/useGridKeyboardNav';
 import { Users, Plus, Search, Pencil, User, Truck, BookOpen, Upload, Trash2, Share2 } from 'lucide-react';
 import { api, errorMessage } from '@/api';
 import { validationField } from '@/components/domain/formUtils';
@@ -91,6 +92,7 @@ export const PartiesPage: React.FC = () => {
   const [form, setForm] = useState<PartyForm | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const fields = useFieldErrors<PartyField>(form ? partyProblems(form) : {}, {
     immediate: form && phoneCannotRecover(form.phone) ? ['phone'] : [],
   });
@@ -166,6 +168,27 @@ export const PartiesPage: React.FC = () => {
       settledAmount: p.openingBalance?.settledAmount ?? 0,
     });
 
+  const anyOverlayOpen = ledgerId !== null || form !== null || importOpen || deleteOpen || deletedOpen;
+  const nav = useGridKeyboardNav<PartyListRow>({
+    items: parties,
+    getId: (p) => p.id,
+    enabled: !anyOverlayOpen && !isLoading && !error,
+    onOpen: (p) => openLedger(p.id, false),
+    onLeaveTop: () => searchRef.current?.focus(),
+  });
+
+  const clickRow = (e: React.MouseEvent<HTMLTableRowElement>, p: PartyListRow) => {
+    if ((e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+    // Dragging to select text (say, a phone number) also ends in a click.
+    const selected = window.getSelection();
+    const row = e.currentTarget;
+    if (selected && !selected.isCollapsed && (row.contains(selected.anchorNode) || row.contains(selected.focusNode))) {
+      return;
+    }
+    nav.setActiveId(p.id);
+    openLedger(p.id, false);
+  };
+
   return (
     <div className="flex flex-col gap-4 h-full min-h-0">
       <div className="shrink-0 p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -222,9 +245,20 @@ export const PartiesPage: React.FC = () => {
         />
         <div className="w-64">
           <TextInput
+            ref={searchRef}
             placeholder="Search by name or phone..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void live.flush();
+              } else if (e.key === 'ArrowDown' && parties.length > 0) {
+                e.preventDefault();
+                searchRef.current?.blur();
+                nav.enterGrid();
+              }
+            }}
             prefixIcon={<Search className="h-4 w-4" />}
           />
         </div>
@@ -270,7 +304,15 @@ export const PartiesPage: React.FC = () => {
               </TableRow>
             ) : (
               parties.map((p) => (
-                <TableRow key={p.id}>
+                <TableRow
+                  key={p.id}
+                  data-testid="party-row"
+                  data-row-id={p.id}
+                  selected={nav.activeId === p.id}
+                  aria-selected={nav.activeId === p.id}
+                  className="cursor-pointer"
+                  onClick={(e) => clickRow(e, p)}
+                >
                   <TableCell className="font-medium">{p.name}</TableCell>
                   <TableCell className="font-mono">{p.phone || '-'}</TableCell>
                   <TableCell>{p.notes || '-'}</TableCell>
