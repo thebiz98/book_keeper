@@ -309,6 +309,26 @@ pub struct LotDrawLot {
     pub remaining_quantity: f64,
     /// Part of the requested quantity taken from this lot, after the prior lines' quantity is consumed first.
     pub draw_quantity: f64,
+    /// FR-63: units this line may pick from the lot (what earlier lines' picks leave).
+    #[serde(default)]
+    pub free_quantity: f64,
+    /// Date of the lot's bill.
+    #[serde(default)]
+    pub transaction_date: String,
+    /// 1-based place in the user's picks; `None` = not picked.
+    #[serde(default)]
+    pub pick_order: Option<i64>,
+}
+
+/// The lots of one line and what it takes from each (FR-63).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct LineLots {
+    /// In the strategy's order (oldest first).
+    pub lots: Vec<LotDrawLot>,
+    pub draw_cost: f64,
+    /// Why the picks cannot be used; saving would be refused with the same message.
+    #[serde(default)]
+    pub pick_error: Option<String>,
 }
 
 /// Base-unit quantity of an earlier cart line (FR-31, FR-37): the backend expands service lines
@@ -317,6 +337,9 @@ pub struct LotDrawLot {
 pub struct PriorLine {
     pub item_id: i64,
     pub quantity: f64,
+    /// FR-63: the lots that line picked; they are served before any automatic line.
+    #[serde(default)]
+    pub lot_picks: Vec<crate::core::lot_draw::LotPick>,
 }
 
 /// One component's draw inside a service line's lot draw (FR-37).
@@ -353,6 +376,9 @@ pub struct LotDraw {
     /// `components_cost + misc_cost` for a service, `draw_cost` for a physical item.
     #[serde(default)]
     pub line_cost: f64,
+    /// FR-63: why the picks cannot be used; the lots are still listed.
+    #[serde(default)]
+    pub pick_error: Option<String>,
 }
 
 /// One bill that contains an item (Item details drawer, FR-23). Each bill appears once per item.

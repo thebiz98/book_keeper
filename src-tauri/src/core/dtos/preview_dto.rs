@@ -2,6 +2,7 @@
 //! The UI shows these figures before Save and never computes a business rule itself.
 use serde::{Deserialize, Serialize};
 use crate::core::dtos::charge_dto::BillChargeInput;
+use crate::core::dtos::item_dto::LineLots;
 use crate::core::dtos::purchase_dto::{CreatePurchaseItemPayload, CreatePurchasePayload};
 use crate::core::dtos::sale_dto::{CreateSaleItemPayload, CreateSalePayload};
 use crate::core::error::AppError;
@@ -75,6 +76,10 @@ pub struct BillPreview {
     pub open_amount: f64,
     /// `None` when the payload carried no payment status (totals and stock checks only).
     pub payment: Option<BillPaymentPreview>,
+    /// FR-63, sales only: the lots each line draws from, in payload order (no lots for a service).
+    /// Empty when an earlier check failed before the lots were planned.
+    #[serde(default)]
+    pub line_lots: Vec<LineLots>,
     pub errors: Vec<PreviewError>,
 }
 

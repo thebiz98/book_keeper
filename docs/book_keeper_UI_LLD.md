@@ -674,6 +674,7 @@ gantt
 * Tests (Vitest): date inputs carry `max`; a date preview error renders.
 
 ## Sale-row lot prices (FR-31, DD-60, `feat/sale-lot-prices`, v1.3 C4)
+*(2026-12-30: `LotDrawLine` is replaced by `LotPicker`, see "Choosing lots" (FR-63). `ServiceDrawLine` has its own file.)*
 * `RapidBillingRow` info line (`data-testid="stock-indicator"`): item name | Available | `LotDrawLine` | MRP. The old `Rate:` echo is removed.
 * `LotDrawLine` (`src/components/domain/LotDrawLine.tsx`) shows "Purchase price:" then the open lots as `₹40.00 × 5`. Adjacent lots with an equal `unit_cost` merge (summed quantities, joined with `·`) followed by the base unit. Groups with `draw_quantity > 0` are bold with a blue tint, then `→ cost ₹x for this qty` (`draw_cost`). `shortfall > 0` shows `short by N` in rose. More than 4 groups: show 4 and `+N more` with a `title` listing all. Display formatting only (DD-56).
 * Data: `previewLotDraw(itemId, quantity, priorQuantity)` through `usePreview` (debounced), keyed on (item, base quantity, prior). `quantity` = qty x unitsPerBundle of the chosen unit; `prior` = Σ base units of cart lines with the same `itemId`, passed by `NewSalePage` as the `priorQuantity(itemId)` prop (row mapping only).
@@ -887,3 +888,11 @@ All rules stay in the backend (DD-56): the UI renders preview and guard fields a
 * **Contact checks:** `src/lib/contactRules.ts` (`phoneProblem`, `phoneCannotRecover`, `taxIdProblem`). The saved value a form opened with is passed in, so an unchanged one is not checked. The Shop Profile upper-cases the tax ID as typed.
 * **Base unit lock:** `ItemEditDrawer` shows the backend's reason as a note under the locked box.
 * **Guard:** `components/numberBoxes.test.tsx` fails if any source file renders a raw `<input type="number">`.
+
+## Choosing lots (FR-63, DD-102, `feat/lot-choice`)
+* **`LotPicker`** (`src/components/domain/LotPicker.tsx`): one row per open lot, oldest first: order badge, code and source, date, purchase price, units left, units used. Clicking a row toggles the pick; a picked row gets an optional quantity box whose placeholder is the preview's figure. "Clear choice" returns to oldest first. Five rows, then "+N more"; picked and used lots are always visible.
+* **Rules in `src/lib/lotPicks.ts`:** `togglePick`, `setPickQuantity`, `checkPicks` (above 0, not above the lot's free units, total not above the line), `lotSummary`. The split itself is never computed in TS.
+* **Entry row (`RapidBillingRow`):** picks are local state, cleared when the item changes or the line is added, kept when quantity or unit changes. Add is blocked while the picker shows an error.
+* **Cart:** `CartLine.lotPicks`; `addItem` never merges a line that has picks. `CartTable` shows "Lots: ..." under the name when the item has two or more open lots or the line has picks, from `totals.lineLots`. It opens `LotPickDialog`, whose changes apply at once.
+* **Keyboard:** Alt+L (`pickLots`) enters the list. Up / Down move, Space picks, a digit starts a quantity, Enter goes to Rate, Esc to Qty. The normal Qty → Unit → Rate flow never stops there.
+* **Tests:** `pages/lotChoice.test.tsx`, `pages/lotDraw.test.tsx`.

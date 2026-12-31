@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use crate::core::dtos::{
-    BillEditGuard, BillPaymentPreview, BillPreview, CreateSalePayload, DeleteBillResult,
-    PreviewSalePayload, RecordPaymentPayload, SaleDetailView, SaleItemDetail,
+    BillEditGuard, BillPaymentPreview, BillPreview, CreateSaleItemPayload, CreateSalePayload, DeleteBillResult,
+    LineLots, PreviewSalePayload, RecordPaymentPayload, SaleDetailView, SaleItemDetail,
     SaleSummaryResponse, SalesHistoryFilter, SalesHistoryPage, ProfitSummary,
 };
 use crate::core::entities::{Item, SaleItem, SaleTransaction};
@@ -23,7 +23,7 @@ use crate::core::constants::EPS;
 use crate::services::contracts::payment_service::BillUpfront;
 use crate::core::value_objects::{ItemType, PartyType, PaymentKind, PaymentStatus, TransactionType};
 use crate::data::contracts::unit_of_work::{TransactionContext, UnitOfWork};
-use crate::services::contracts::inventory_service::InventoryService;
+use crate::services::contracts::inventory_service::{InventoryService, PlannedStockDraw, StockDraw};
 use crate::services::contracts::payment_service::PaymentService;
 use crate::services::contracts::sale_service::SaleService;
 
@@ -143,6 +143,9 @@ fn resolve_sale(
         if is_service && line.bundle_id.is_some() {
             return Err(validation("bundle_id", format!("'{}' is a service; services are sold in single units", item.name)));
         }
+        if is_service && line.lot_picks.as_ref().is_some_and(|p| !p.is_empty()) {
+            return Err(validation("lot_picks", format!("'{}' is a service; its lots are chosen automatically", item.name)));
+        }
         let (multiplier, pack_label) = match line.bundle_id {
             Some(bundle_id) => {
                 let bundle = tx.bundles().find_by_id(bundle_id)?.ok_or_else(|| AppError::NotFound {
@@ -236,7 +239,8 @@ enum LineOp {
     /// Unchanged: no write at all.
     Keep,
     /// Same item: price, pack or quantity changed. Only the quantity difference moves stock:
-    /// `release` gives back (newest allocations first), `draw` takes the extra FIFO.
+    /// `release` gives back (newest allocations first), `draw` takes the extra oldest first. With
+    /// lot picks (FR-63) both are the whole line.
     Update { row: SaleItem, release: Vec<(i64, f64)>, draw: Vec<(i64, f64)> },
     /// Item changed: everything the line drew goes back, the new item is drawn fresh, the line id stays.
     Replace { row: SaleItem, draw: Vec<(i64, f64)> },
@@ -278,6 +282,33 @@ fn live_draw(l: &ResolvedSaleLine) -> Vec<(i64, f64)> {
         l.components.iter().copied().filter(|&(_, q)| q > 0.0).collect()
     } else {
         vec![(l.item.id, l.base_qty)]
+    }
+}
+
+/// FR-63: an edit payload line that names its lots (physical items only; a service never does).
+fn redraws(line: &CreateSaleItemPayload, l: &ResolvedSaleLine) -> bool {
+    line.lot_picks.is_some() && l.item.item_type == ItemType::Physical
+}
+
+/// `(item, quantity)` draws of one line with the line's picks. A service has none (`resolve_sale`).
+fn with_picks(draws: &[(i64, f64)], line: &CreateSaleItemPayload) -> Vec<StockDraw> {
+    let picks = line.lot_picks.clone().unwrap_or_default();
+    draws.iter().map(|&(item_id, quantity)| StockDraw { item_id, quantity, picks: picks.clone() }).collect()
+}
+
+/// What the UI shows of a line's lots; a service shows none.
+fn line_view(l: &ResolvedSaleLine, draws: &[PlannedStockDraw]) -> LineLots {
+    match draws.first() {
+        Some(d) if l.item.item_type == ItemType::Physical => d.view.clone(),
+        _ => LineLots::default(),
+    }
+}
+
+/// The first unusable pick of the bill, as the error saving it raises.
+fn check_picks(lines: &[Vec<PlannedStockDraw>]) -> Result<(), AppError> {
+    match lines.iter().flatten().find_map(|d| d.view.pick_error.clone()) {
+        Some(message) => Err(validation("lot_picks", message)),
+        None => Ok(()),
     }
 }
 
@@ -340,7 +371,9 @@ fn plan_sale_edit(
         let same_pack = (units_per_pack(n.base_qty, n.pack_quantity) - units_per_pack(o.quantity, o.pack_quantity)).abs()
             <= QTY_EPS;
         let pack_changed = !same_pack || (n.pack_quantity - o.pack_quantity).abs() > QTY_EPS;
-        if !qty_changed && !total_changed && !pack_changed {
+        // FR-63: a lot list (even an empty one) gives the whole line back and draws it again.
+        let redraw = redraws(line, n);
+        if !redraw && !qty_changed && !total_changed && !pack_changed {
             ops.push(LineOp::Keep);
             line_totals.push(o.total_amount);
             continue;
@@ -371,6 +404,10 @@ fn plan_sale_edit(
                 }
                 if delta < 0.0 { release.push((item_id, qty)) } else { draw.push((item_id, qty)) }
             }
+        }
+        if redraw {
+            release = stored[&o.id].clone();
+            draw = live_draw(n);
         }
         ops.push(LineOp::Update { row, release, draw });
         line_totals.push(n.line_total);
@@ -430,37 +467,41 @@ fn summary(header: &SaleTransaction, change: f64) -> SaleSummaryResponse {
 }
 
 impl<I: InventoryService, P: PaymentService, U: UnitOfWork> SaleServiceImpl<I, P, U> {
-    /// Inserts the lines and depletes stock FIFO for each.
-    fn post_sale_lines(
+    /// Inserts one line and draws its planned stock (FR-37: a service draws its components' lots).
+    fn post_sale_line(
         &self,
         tx: &mut dyn TransactionContext,
         sale_id: i64,
-        lines: &[ResolvedSaleLine],
+        l: &ResolvedSaleLine,
+        draws: &[PlannedStockDraw],
     ) -> Result<(), AppError> {
-        for l in lines {
-            let sale_item = SaleItem {
-                id: 0,
-                sale_transaction_id: sale_id,
-                item_id: l.item.id,
-                item_name: l.item.name.clone(),
-                pack_label: l.pack_label.clone(),
-                pack_quantity: l.pack_quantity,
-                quantity: l.base_qty,
-                unit_price: l.line_total / l.base_qty,
-                total_amount: l.line_total,
-                service_cost_total: l.service_cost_total,
-            };
-            let sale_item_id = tx.sales().create_sale_item(&sale_item)?;
-            if l.item.item_type == ItemType::Service {
-                // FR-37: allocations of a service line point at its components' lots.
-                for &(component_id, qty) in &l.components {
-                    self.inventory_service.deplete_stock_for_sale(tx, sale_item_id, component_id, qty)?;
-                }
-            } else {
-                self.inventory_service.deplete_stock_for_sale(tx, sale_item_id, l.item.id, l.base_qty)?;
-            }
+        let sale_item_id = tx.sales().create_sale_item(&SaleItem {
+            id: 0,
+            sale_transaction_id: sale_id,
+            item_id: l.item.id,
+            item_name: l.item.name.clone(),
+            pack_label: l.pack_label.clone(),
+            pack_quantity: l.pack_quantity,
+            quantity: l.base_qty,
+            unit_price: l.line_total / l.base_qty,
+            total_amount: l.line_total,
+            service_cost_total: l.service_cost_total,
+        })?;
+        self.post_draws(tx, sale_item_id, draws)
+    }
+
+    fn post_draws(&self, tx: &mut dyn TransactionContext, sale_item_id: i64, draws: &[PlannedStockDraw]) -> Result<(), AppError> {
+        for d in draws.iter().filter(|d| d.quantity > 0.0) {
+            self.inventory_service.post_sale_draw(tx, sale_item_id, d)?;
         }
         Ok(())
+    }
+
+    /// FR-63: decides the lots of all lines together, so one line's picks are never taken by another.
+    /// Same shape as `lines`: the draws of each line, in order.
+    fn plan_lines(&self, tx: &mut dyn TransactionContext, lines: &[Vec<StockDraw>]) -> Result<Vec<Vec<PlannedStockDraw>>, AppError> {
+        let mut planned = self.inventory_service.plan_stock_draws(tx, &lines.concat())?.into_iter();
+        Ok(lines.iter().map(|l| planned.by_ref().take(l.len()).collect()).collect())
     }
 
     /// Stock check for a sale (DD-10). Without service lines this is the aggregated per-item check.
@@ -612,7 +653,12 @@ impl<I: InventoryService, P: PaymentService, U: UnitOfWork> SaleServiceImpl<I, P
         // lines of one item (DD-10) and the payment cross-check (DD-02).
         let r = resolve_sale(tx, payload, None, false)?;
         let (charges, totals) = price_sale(tx, payload, &r, 0.0, fig)?;
+        let draws: Vec<Vec<StockDraw>> =
+            r.lines.iter().zip(&payload.items).map(|(l, p)| with_picks(&live_draw(l), p)).collect();
+        let planned = self.plan_lines(tx, &draws)?;
+        fig.line_lots = r.lines.iter().zip(&planned).map(|(l, d)| line_view(l, d)).collect();
         self.check_sale_stock(tx, &r)?;
+        check_picks(&planned)?;
         let total_amount = totals.total_amount;
         let (upfront, change) = if with_payment {
             check_sale_payment(payload.payment_status, round2(payload.paid_amount), total_amount, r.party_id)?
@@ -643,7 +689,9 @@ impl<I: InventoryService, P: PaymentService, U: UnitOfWork> SaleServiceImpl<I, P
         };
         let sale_id = tx.sales().create_transaction(&sale_tx)?;
         insert_bill_charges(tx, TransactionType::Sale, sale_id, &charges)?;
-        self.post_sale_lines(tx, sale_id, &r.lines)?;
+        for (l, d) in r.lines.iter().zip(&planned) {
+            self.post_sale_line(tx, sale_id, l, d)?;
+        }
         self.record_upfront(tx, sale_id, r.party_id, payload, upfront)?;
 
         // Respond from the header as the ledger left it.
@@ -751,18 +799,43 @@ impl<I: InventoryService, P: PaymentService, U: UnitOfWork> SaleServiceImpl<I, P
                 LineOp::Keep | LineOp::Insert => {}
             }
         }
+        // FR-63: with the given-back stock on its lots, decide where every draw comes from. A line that
+        // keeps its lots still gets a view (a draw of 0 plus what it holds).
+        let mut draws: Vec<Vec<StockDraw>> = Vec::with_capacity(plan.ops.len());
+        for ((op, n), p) in plan.ops.iter().zip(&r.lines).zip(&payload.items) {
+            let mut line = match op {
+                LineOp::Keep => Vec::new(),
+                LineOp::Update { draw, .. } | LineOp::Replace { draw, .. } => with_picks(draw, p),
+                LineOp::Insert => with_picks(&live_draw(n), p),
+            };
+            if line.is_empty() && n.item.item_type == ItemType::Physical {
+                line.push(StockDraw { item_id: n.item.id, ..Default::default() });
+            }
+            draws.push(line);
+        }
+        let planned = self.plan_lines(tx, &draws)?;
+        let mut views = Vec::with_capacity(planned.len());
+        for (((op, n), p), d) in plan.ops.iter().zip(&r.lines).zip(&payload.items).zip(&planned) {
+            let mut view = line_view(n, d);
+            if let (LineOp::Keep | LineOp::Update { .. }, Some(id), false) = (op, p.sale_item_id, redraws(p, n)) {
+                if n.item.item_type == ItemType::Physical {
+                    self.inventory_service.add_held_lots(tx, id, n.item.id, &mut view)?;
+                }
+            }
+            views.push(view);
+        }
+        fig.line_lots = views;
+        check_picks(&planned)?;
         tx.sales().update_header_for_edit(&header)?;
         apply_bill_charges_edit(tx, TransactionType::Sale, sale_id, &charge_plan)?;
-        for (op, n) in plan.ops.iter().zip(&r.lines) {
+        for ((op, n), d) in plan.ops.iter().zip(&r.lines).zip(&planned) {
             match op {
                 LineOp::Keep => {}
-                LineOp::Update { row, draw, .. } | LineOp::Replace { row, draw } => {
+                LineOp::Update { row, .. } | LineOp::Replace { row, .. } => {
                     tx.sales().update_sale_item(row)?;
-                    for &(item_id, qty) in draw {
-                        self.inventory_service.deplete_stock_for_sale(tx, row.id, item_id, qty)?;
-                    }
+                    self.post_draws(tx, row.id, d)?;
                 }
-                LineOp::Insert => self.post_sale_lines(tx, sale_id, std::slice::from_ref(n))?,
+                LineOp::Insert => self.post_sale_line(tx, sale_id, n, d)?,
             }
         }
         if party_changed {

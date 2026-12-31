@@ -103,6 +103,7 @@ The application maintains a persistent desktop shell across all views.
 * **Rapid Item Entry Row (Sequential Focus Cycle):**
   1. **Item Search Input (FTS5):** Type 2-3 characters or scan barcode (item or bundle barcode). Press `Enter` to select top item and auto-populate base price and optional MRP. Pressing `Enter` with the field **empty** completes the bill (opens the Payment dialog).
   2. **Available Stock & Price Indicator:** Real-time stock and pricing display (e.g., `Available: 28 PCS | Rate: ₹15.00 | MRP: ₹20.00`), net of quantity of this item already in the cart. Displays bold error if stock is 0.
+     - *(2026-12-30, FR-63)* The open lots are listed under the row. Clicking one uses it first; `Alt + L` reaches the list from the keyboard. Optional: without a click the oldest are used.
   3. **Quantity Input:** Defaults to `1`. Press `Enter` to accept or type custom quantity.
   4. **Packaging / Unit Selector:** Defaults to base unit (or the last unit used for this item); arrow keys switch to a bundle (`Box of 10`, `Dozen`). Bundle barcode scans pre-select that bundle.
      - The last option of the dropdown is **"+ New bundle..."** (only when an item is selected); it, or `Alt + B`, opens the quick modal to add a bundle on the fly. Cancel keeps the previous unit. There is no separate Bundle button (v1.3, FR-29).
@@ -110,6 +111,7 @@ The application maintains a persistent desktop shell across all views.
   6. **Add Trigger (`Enter`):** Appends line item to Cart Table (blocked with the inline Negative Stock Alert if cart total for the item would exceed stock) and resets cursor to Search Input.
 * **Cart Line Items Table:**
   - Columns: `#`, `Item Name`, `Packaging / Unit` (e.g. `2 × Box of 10`), `Quantity (Base Units)`, `MRP (₹)`, `Rate (₹)`, `Line Total (₹)`, `Remove [Del]`.
+  - *(2026-12-30, FR-63)* Under the item name: `Lots: oldest first`, or the lots chosen. Click to change them.
 * **Checkout Footer (v1.3, FR-30):**
   - Left: Items / Total Units and the Remarks / Notes field.
   - Right, right-aligned stack directly above the actions: Items Subtotal (₹); when charges exist Charges (+), Discounts (−) and Grand Total. The payable figure is the largest.

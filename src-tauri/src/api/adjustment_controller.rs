@@ -2,6 +2,7 @@ use crate::app_state::AppState;
 use tauri::State;
 use crate::core::error::AppError;
 use crate::core::dtos::*;
+use crate::core::lot_draw::LotPick;
 
 #[tauri::command]
 pub async fn create_stock_adjustment(state: State<'_, AppState>, payload: StockAdjustmentPayload) -> Result<StockAdjustmentResult, AppError> {
@@ -44,9 +45,9 @@ pub async fn preview_set_item_stock(state: State<'_, AppState>, payload: SetItem
     super::run_blocking(move || svc.preview_set_item_stock(payload)).await
 }
 #[tauri::command]
-pub async fn preview_lot_draw(state: State<'_, AppState>, item_id: i64, quantity: f64, prior_lines: Vec<PriorLine>) -> Result<LotDraw, AppError> {
+pub async fn preview_lot_draw(state: State<'_, AppState>, item_id: i64, quantity: f64, prior_lines: Vec<PriorLine>, lot_picks: Option<Vec<LotPick>>) -> Result<LotDraw, AppError> {
     let svc = state.inventory_service.clone();
-    super::run_blocking(move || svc.preview_lot_draw(item_id, quantity, &prior_lines)).await
+    super::run_blocking(move || svc.preview_lot_draw(item_id, quantity, &prior_lines, &lot_picks.unwrap_or_default())).await
 }
 #[tauri::command]
 pub async fn preview_service_cost(state: State<'_, AppState>, payload: PreviewServiceCostPayload) -> Result<ServiceCostPreview, AppError> {

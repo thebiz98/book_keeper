@@ -174,6 +174,23 @@ export interface ServiceCostPreview {
 export interface PriorLine {
   itemId: number;
   quantity: number;
+  /** FR-63: the lots that line picked. */
+  lotPicks?: LotPick[];
+}
+
+/** FR-63: a lot the user picked for a line; the list order is the order the lots are used in. */
+export interface LotPick {
+  purchaseItemId: number;
+  /** Base units to take, exactly; null = as many as the line still needs. */
+  quantity: number | null;
+}
+
+/** FR-63: the lots of one line and what it takes from each. */
+export interface LineLots {
+  lots: LotDrawLot[];
+  drawCost: number;
+  /** Why the picks cannot be used (saving is refused with the same message). */
+  pickError?: string | null;
 }
 
 /** One component's draw inside a service line's lot draw (FR-37). */
@@ -196,9 +213,14 @@ export interface LotDrawLot {
   unitCost: number;
   remainingQuantity: number;
   drawQuantity: number;
+  /** FR-63: units this line may pick (what earlier lines' picks leave). */
+  freeQuantity?: number;
+  transactionDate?: string;
+  /** 1-based place in the picks the preview was asked with. */
+  pickOrder?: number | null;
 }
 
-/** Read-only FIFO draw for the sale entry row (FR-31, DD-60). */
+/** Read-only lot draw for the sale entry row: picked lots first, then oldest first (FR-31, DD-60, FR-63). */
 export interface LotDraw {
   lots: LotDrawLot[];
   drawCost: number;
@@ -210,6 +232,7 @@ export interface LotDraw {
   miscCost?: number;
   /** Physical: drawCost. Service: componentsCost + miscCost. */
   lineCost?: number;
+  pickError?: string | null;
 }
 
 export interface ItemLot {

@@ -25,6 +25,7 @@ function hintsFor(route: string): Hint[] {
       return [
         { action: 'completeBill', label: 'Complete Bill' },
         { action: 'addCharge' },
+        { action: 'pickLots' },
         { action: 'newBundle' },
         { action: 'newItem' },
         { action: 'newCustomer' },

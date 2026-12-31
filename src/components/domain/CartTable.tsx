@@ -5,6 +5,8 @@ import type { CartLine } from '@/store/useCartStore';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '../ui/Table';
 import { cleanNumberText } from '@/lib/numberText';
+import { fmtQty, lotSummary } from '@/lib/lotPicks';
+import type { LineLots } from '@/types';
 
 export interface CartTableProps {
   items: CartLine[];
@@ -15,11 +17,13 @@ export interface CartTableProps {
   onFocusSearch?: () => void;
   /** Line totals from the backend preview, by line index; "-" while the preview is pending. */
   lineTotals?: ReadonlyArray<number | null | undefined>;
+  /** FR-63: the lots each line draws from, by line index (backend preview). */
+  lineLots?: ReadonlyArray<LineLots | undefined>;
+  /** Opens the lot choice of a line; without it the lots are not shown. */
+  onChooseLots?: (lineId: string) => void;
   readOnly?: boolean;
   className?: string;
 }
-
-const fmtQty = (n: number) => String(Number(n.toFixed(3)));
 
 /** `2 × Box of 10 = 20 PCS` for pack lines, `3 PCS` for loose lines. */
 export function packDisplay(item: CartLine): string {
@@ -27,6 +31,31 @@ export function packDisplay(item: CartLine): string {
   if (!isPack) return `${fmtQty(item.quantity)} ${item.baseUnit}`;
   return `${fmtQty(item.quantity)} × ${item.bundleName ?? 'Pack'} = ${fmtQty(item.quantity * item.unitsPerBundle)} ${item.baseUnit}`;
 }
+
+/** `Lots: PUR-31 × 5, PUR-12 × 2` under the item name. Hidden when there is no choice to make. */
+const LineLotsButton: React.FC<{ line: CartLine; lots?: LineLots; onClick: () => void }> = ({ line, lots, onClick }) => {
+  const picks = line.lotPicks ?? [];
+  if (picks.length === 0 && (lots?.lots.length ?? 0) < 2) return null;
+  const summary = lots ? lotSummary(lots, picks) : '';
+  return (
+    <button
+      type="button"
+      data-testid="line-lots"
+      aria-label={`Choose lots for ${line.name}`}
+      onClick={onClick}
+      className={cn(
+        'self-start text-left text-[10px] font-mono hover:underline cursor-pointer',
+        lots?.pickError
+          ? 'text-rose-600 dark:text-rose-400'
+          : picks.length > 0
+            ? 'text-blue-700 dark:text-blue-300 font-semibold'
+            : 'text-slate-500 dark:text-slate-400'
+      )}
+    >
+      {lots?.pickError ? 'Lots: check your choice' : picks.length > 0 ? `Lots: ${summary || 'chosen'}` : 'Lots: oldest first'}
+    </button>
+  );
+};
 
 const QtyCell: React.FC<{
   line: CartLine;
@@ -88,6 +117,8 @@ export const CartTable: React.FC<CartTableProps> = ({
   onRemoveItem,
   onFocusSearch,
   lineTotals,
+  lineLots,
+  onChooseLots,
   readOnly = false,
   className,
 }) => {
@@ -187,6 +218,7 @@ export const CartTable: React.FC<CartTableProps> = ({
                     <span data-testid="pack-display" className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
                       {packDisplay(item)}
                     </span>
+                    {onChooseLots && !readOnly && <LineLotsButton line={item} lots={lineLots?.[index]} onClick={() => onChooseLots(item.lineId)} />}
                   </div>
                 </TableCell>
                 <TableCell>

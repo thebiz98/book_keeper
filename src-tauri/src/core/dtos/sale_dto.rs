@@ -3,6 +3,7 @@ use crate::core::dtos::charge_dto::BillChargeInput;
 use crate::core::entities::{BillCharge, Party, PaymentSettlement, SaleItem, SaleStockAllocation, SaleTransaction};
 use crate::core::dtos::pagination::{validate_date_range, PageRequest};
 use crate::core::error::AppError;
+use crate::core::lot_draw::LotPick;
 use crate::core::value_objects::PaymentStatus;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,6 +34,11 @@ pub struct CreateSaleItemPayload {
     /// by it, so only what changed is written. `create_sale` rejects `Some`.
     #[serde(default)]
     pub sale_item_id: Option<i64>,
+    /// FR-63: the lots to draw from, in order (base units); the rest comes oldest first. On a new
+    /// line `None` and an empty list both mean oldest first. On a stored line (edit) `None` leaves
+    /// its lots alone, and a list gives everything back and draws the line again. Not for services.
+    #[serde(default)]
+    pub lot_picks: Option<Vec<LotPick>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

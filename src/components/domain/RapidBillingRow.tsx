@@ -10,6 +10,7 @@ import { NEW_BUNDLE, NEW_BUNDLE_LABEL } from '@/lib/bundleSentinel';
 import { cn } from '@/lib/utils';
 import type {
   LotDraw,
+  LotPick,
   ItemBundleSearchResult,
   PriorLine,
   SavedBundle,
@@ -19,12 +20,14 @@ import type { BundleInput } from '@/types/store';
 import { api } from '@/api';
 import { usePreview } from '@/hooks/usePreview';
 import { useLineAmount } from '@/hooks/useLineAmount';
-import { useEscapeLayer, useHotkeyAction } from '@/hooks/useHotkeys';
+import { hotkeyBadge, useEscapeLayer, useHotkeyAction } from '@/hooks/useHotkeys';
 import { Button } from '../ui/Button';
 import { CurrencyDisplay } from '../common/CurrencyDisplay';
 import { ItemSearchTypeahead } from './ItemSearchTypeahead';
 import { ItemQuickCreateModal } from './ItemQuickCreateModal';
-import { LotDrawLine, ServiceDrawLine } from './LotDrawLine';
+import { LotPicker, type LotPickerHandle } from './LotPicker';
+import { ServiceDrawLine } from './ServiceDrawLine';
+import { checkPicks, fmtQty } from '@/lib/lotPicks';
 import { cleanNumberText } from '@/lib/numberText';
 
 export interface BillingLineEntry {
@@ -33,6 +36,8 @@ export interface BillingLineEntry {
   /** `null` = base unit. */
   bundle: BundleInput | null;
   rate: number;
+  /** FR-63: lots to use first, in order; empty = oldest first. */
+  lotPicks: LotPick[];
 }
 
 export interface RapidBillingRowProps {
@@ -55,8 +60,6 @@ export interface RapidBillingRowHandle {
 }
 
 const BASE = 'base';
-
-const fmtQty = (n: number) => String(Number(n.toFixed(3)));
 
 function toBundleInput(b: ItemBundleSearchResult, mrp: number | null): BundleInput {
   return {
@@ -89,6 +92,9 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
     /** FR-47 / DD-82: the Rate and Total boxes (input arithmetic, DD-56 amendment). */
     const amount = useLineAmount(parseFloat(qty));
     const [error, setError] = useState<string | null>(null);
+    /** FR-63: the lots picked for this line. Kept when the quantity or unit changes. */
+    const [picks, setPicks] = useState<LotPick[]>([]);
+    const lotsRef = useRef<LotPickerHandle>(null);
 
     const searchRef = useRef<HTMLInputElement | null>(null);
     const qtyRef = useRef<HTMLInputElement>(null);
@@ -108,13 +114,13 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
         : item.mrp
       : null;
 
-    // FR-31: the open lots' purchase prices and the FIFO draw for this quantity (backend dry run).
+    // FR-31 / FR-63: the open lots' purchase prices and what this quantity takes from each (backend dry run).
     const typedQty = parseFloat(qty);
     const drawQty = Number.isFinite(typedQty) && typedQty >= 0 ? typedQty * (selectedBundle?.unitsPerBundle ?? 1) : 0;
     const prior = item ? priorLines?.() ?? [] : [];
-    const lotDraw = usePreview<{ itemId: number; quantity: number; prior: PriorLine[] }, LotDraw>({
-      input: item ? { itemId: item.itemId, quantity: drawQty, prior } : null,
-      fetcher: async (i) => api.previewLotDraw(i.itemId, i.quantity, i.prior),
+    const lotDraw = usePreview<{ itemId: number; quantity: number; prior: PriorLine[]; picks: LotPick[] }, LotDraw>({
+      input: item ? { itemId: item.itemId, quantity: drawQty, prior, picks } : null,
+      fetcher: async (i) => api.previewLotDraw(i.itemId, i.quantity, i.prior, i.picks),
     });
     const isService = item?.itemType === 'SERVICE';
     const draw = lotDraw.data && lotDraw.data.lots.length > 0 ? lotDraw.data : null;
@@ -134,6 +140,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
 
     const clearEntry = (focusSearch = true) => {
       setItem(null);
+      setPicks([]);
       setBundles([]);
       setQty('1');
       setUnit(BASE);
@@ -173,6 +180,8 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
       enabled: !!onOpenBundleModal,
     });
 
+    useHotkeyAction('pickLots', () => lotsRef.current?.focus(), { scope: 'page', enabled: draw !== null });
+
     // Alt+N / "+ Create" / Enter on no match: quick-create an item with opening stock (FR-24).
     const [quickName, setQuickName] = useState<string | null>(null);
     useHotkeyAction('newItem', () => setQuickName(searchRef.current?.value.trim() ?? ''), { scope: 'page' });
@@ -192,6 +201,7 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
 
     const handleSelectItem = (it: ItemSearchResult, matchedBundleId: number | null) => {
       setItem(it);
+      setPicks([]);
       setBundles(it.bundles);
       setBundleMrp({});
       setQty('1');
@@ -215,11 +225,21 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
         (res.field === 'qty' ? qtyRef : res.field === 'price' ? rateRef : totalRef).current?.focus();
         return;
       }
+      // The simple limits at once; the preview's verdict when it is about these picks.
+      // The picker shows the message.
+      const badPicks =
+        picks.length > 0 &&
+        (checkPicks(picks, draw?.lots ?? [], drawQty, item.baseUnit) ?? (lotDraw.isLoading ? null : draw?.pickError)) != null;
+      if (badPicks) {
+        lotsRef.current?.focus();
+        return;
+      }
       const ok = onAddLine?.({
         item,
         quantity: parsedQty,
         bundle: selectedBundle ? toBundleInput(selectedBundle, bundleMrp[selectedBundle.bundleId] ?? null) : null,
         rate: res.rate,
+        lotPicks: picks,
       });
       if (ok === false) {
         setError(`Cannot add "${item.name}": invalid quantity or rate`);
@@ -430,7 +450,28 @@ export const RapidBillingRow = forwardRef<RapidBillingRowHandle, RapidBillingRow
               </span>
             </div>
             {/* FR-48: one row per lot, below the stock line. */}
-            {draw && <LotDrawLine draw={draw} baseUnit={item.baseUnit} />}
+            {draw && (
+              <LotPicker
+                ref={lotsRef}
+                lots={draw.lots}
+                picks={picks}
+                onChange={(next) => {
+                  setPicks(next);
+                  setError(null);
+                }}
+                needed={drawQty}
+                baseUnit={item.baseUnit}
+                drawCost={draw.drawCost}
+                shortfall={draw.shortfall}
+                pickError={draw.pickError}
+                hotkey={hotkeyBadge('pickLots')}
+                onLeave={(how) => {
+                  const next = how === 'enter' ? rateRef.current : qtyRef.current;
+                  next?.focus();
+                  next?.select();
+                }}
+              />
+            )}
           </div>
         )}
 

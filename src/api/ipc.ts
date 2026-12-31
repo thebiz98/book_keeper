@@ -190,8 +190,8 @@ export class TauriClient implements ApiClient {
     invokeCmd('undo_stock_adjustment', { adjustmentId });
   getAdjustmentUndoGuard: ApiClient['getAdjustmentUndoGuard'] = (adjustmentId) =>
     invokeCmd('get_adjustment_undo_guard', { adjustmentId });
-  previewLotDraw: ApiClient['previewLotDraw'] = (itemId, quantity, priorLines) =>
-    invokeCmd('preview_lot_draw', { itemId, quantity, priorLines });
+  previewLotDraw: ApiClient['previewLotDraw'] = (itemId, quantity, priorLines, lotPicks = []) =>
+    invokeCmd('preview_lot_draw', { itemId, quantity, priorLines, lotPicks });
   previewServiceCost: ApiClient['previewServiceCost'] = (payload) => invokeCmd('preview_service_cost', { payload });
   getServiceComponents: ApiClient['getServiceComponents'] = (itemId) => invokeCmd('get_service_components', { itemId });
   getItemLots: ApiClient['getItemLots'] = (itemId) => invokeCmd('get_item_lots', { itemId });

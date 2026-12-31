@@ -4,6 +4,7 @@ pub mod contact_rules;
 pub mod dtos;
 pub mod entities;
 pub mod error;
+pub mod lot_draw;
 pub mod money;
 pub mod stock_rules;
 pub mod value_objects;
@@ -16,4 +17,5 @@ pub use stock_rules::{
 pub use dtos::*;
 pub use entities::*;
 pub use error::{AppError, DomainResult};
+pub use lot_draw::LotPick;
 pub use value_objects::*;

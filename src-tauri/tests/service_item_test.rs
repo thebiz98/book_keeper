@@ -524,7 +524,7 @@ fn preview_matches_the_command_and_writes_nothing() {
     e.lot(paper, 10.0, 3.0);
     let s = e.svc("Print", Some(3.0), &[(paper, 2.0)]);
     // After a physical line of 1 and a service line of 1 (3 sheets promised), a service line of 2.
-    let prior = vec![PriorLine { item_id: paper, quantity: 1.0 }, PriorLine { item_id: s, quantity: 1.0 }];
+    let prior = vec![PriorLine { item_id: paper, quantity: 1.0, lot_picks: vec![] }, PriorLine { item_id: s, quantity: 1.0, lot_picks: vec![] }];
     let counts = |e: &E| -> (f64, i64, i64) {
         let c = e.db.pool.get().unwrap();
         (
@@ -534,7 +534,7 @@ fn preview_matches_the_command_and_writes_nothing() {
         )
     };
     let before = counts(&e);
-    let draw = e.inv.preview_lot_draw(s, 2.0, &prior).unwrap();
+    let draw = e.inv.preview_lot_draw(s, 2.0, &prior, &[]).unwrap();
     assert_eq!(before, counts(&e));
     assert_eq!(draw.components.len(), 1);
     let c = &draw.components[0];
@@ -553,7 +553,7 @@ fn preview_matches_the_command_and_writes_nothing() {
     assert_eq!(d.items[2].cost_amount, draw.line_cost);
     assert_eq!(d.items[2].misc_cost, draw.misc_cost);
     // Physical line preview skips the service line's sheets too.
-    let phys = e.inv.preview_lot_draw(paper, 1.0, &[PriorLine { item_id: s, quantity: 2.0 }]).unwrap();
+    let phys = e.inv.preview_lot_draw(paper, 1.0, &[PriorLine { item_id: s, quantity: 2.0, lot_picks: vec![] }], &[]).unwrap();
     assert_eq!(phys.line_cost, phys.draw_cost);
     assert_eq!(phys.lots.iter().map(|l| l.draw_quantity).sum::<f64>(), 1.0);
     // preview_sale of a service bill writes nothing and prices like the command.
@@ -563,17 +563,17 @@ fn preview_matches_the_command_and_writes_nothing() {
         .preview_sale(None, PreviewSalePayload {
             confirm_move_settlements: false,
             transaction_date: DAY.into(), party_id: None, payment_status: None, paid_amount: None, payment_mode: None, notes: None,
-            items: vec![CreateSaleItemPayload { sale_item_id: None, item_id: s, bundle_id: None, bundle_quantity: 1.0, unit_price: 12.0 }],
+            items: vec![CreateSaleItemPayload { sale_item_id: None, item_id: s, bundle_id: None, bundle_quantity: 1.0, unit_price: 12.0, lot_picks: None }],
             charges: vec![],
         })
         .unwrap();
     assert_eq!(pv.total_amount, 12.0);
     assert_eq!(before, counts(&e));
     // Shortfall in preview, in service units.
-    let big = e.inv.preview_lot_draw(s, 100.0, &[]).unwrap();
+    let big = e.inv.preview_lot_draw(s, 100.0, &[], &[]).unwrap();
     assert!(big.shortfall > 0.0);
     assert!(big.components[0].shortfall > 0.0);
-    assert_eq!(field_of(e.inv.preview_lot_draw(s, -1.0, &[])), "quantity");
+    assert_eq!(field_of(e.inv.preview_lot_draw(s, -1.0, &[], &[])), "quantity");
 }
 
 #[test]

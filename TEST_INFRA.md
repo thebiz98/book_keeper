@@ -28,6 +28,7 @@
 | `sqlite_smoke_test` | `build_sqlite_app_state` bootstrap end to end |
 | `share_test` | Save / share (FR-61): safe file names, numbering and overwrite rule, share folder rules and cleanup, last-page crop; the native print and share calls are not covered |
 | `contact_rules_test` | Phone / tax ID checks in the party and shop setting services (FR-62): bad values refused, old invalid values don't block other edits, tax ID stored in capitals; the format examples are unit tests in `core/contact_rules.rs` |
+| `lot_choice_test` | Lots picked on a sale line (FR-63): draw order, exact quantities, refusals, preview = saved, returns / reprice / delete after a pick, bill edits. Every case ends in the ledger and lot invariants |
 
 Shared fixtures live in `tests/common/fixtures.rs`. Low-level strategy and repository tests use `seed_sale_line` / `ensure_item` / `ensure_purchase` / `ensure_lot` / `seed_adjustment` to create the parent rows that foreign keys require.
 

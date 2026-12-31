@@ -2495,6 +2495,7 @@ Equivalence (preview equals the command, field by field), no side effects (row c
 * **Strategy hook.** `InventoryAllocationStrategy::open_lots_in_draw_order(uow, item_id) -> Vec<PurchaseItem>` returns lots with `remaining_quantity > EPS` in the strategy's depletion order (FIFO: lowest `purchase_item.id`). The ordering stays in the strategy; the service never sorts.
 * **DTO.** `LotDraw { lots: [LotDrawLot { purchase_item_id, transaction_code, source, unit_cost, remaining_quantity, draw_quantity }], draw_cost, available, shortfall }`.
 * **Algorithm.** `skip = prior_quantity`; for each lot in order: `after_skip = max(0, remaining - skip)`, `skip = max(0, skip - remaining)`, `draw = min(after_skip, left)`, `left -= draw`. `draw_cost = Σ draw × unit_cost`; `available = Σ remaining`; `shortfall = max(0, prior + quantity - available)` (EPS-clamped to 0). Unknown item -> `NotFound`; SERVICE item -> empty `lots`, `available` 0, `shortfall` 0. Lot code and source come from `list_lots_for_item`, joined by `purchase_item_id`.
+* *(Superseded 2026-12-30 by §40: the skip walk is replaced by the shared planner, and the command takes `lot_picks`.)*
 * **Tests (`tests/lot_draw_test.rs`).** Multi-lot draw with prior quantity, shortfall, no rows written, SERVICE item, unknown item, invalid quantity.
 
 ## 20. Dashboard Cash in Hand (FR-32, FR-33, DD-61, DD-62, schema v10, `feat/dashboard-cash`, v1.3 C5)
@@ -2962,3 +2963,44 @@ Code: `core/contact_rules.rs`: `check_phone(&str)` and `check_tax_id(&str)`, ret
 | `record_import_service_impl` (party rows) | every row; a failure is a row error on `Phone`, so the all-or-nothing import writes nothing. The column rule text describes the accepted forms |
 
 * **Tests.** Unit tests in `contact_rules.rs` (examples shared with `src/__tests__/lib/contactRules.test.ts`), `tests/contact_rules_test.rs` (services), `tests/record_import_test.rs` (import).
+
+## 40. Choosing Lots (FR-63, DD-102, no schema, `feat/lot-choice`)
+
+### 40.1 Planner: `core/lot_draw.rs` (pure)
+`plan_lot_draws(lots: &[(lot_id, remaining)], lines: &[DrawRequest { quantity, picks }]) -> Vec<PlannedDraw { takes, free, problem }>`. `lots` come in the strategy's order; all lines of one item in one operation are planned together.
+
+1. Each line's picks, in line order. Typed quantities are set aside first, then picks without one share the rest in pick order. `free` records what the line found available.
+2. The remainder of lines with picks, from lots without a typed quantity on that line.
+3. Lines without picks, in line order.
+
+`takes` is in draw order and holds a lot once. Running out of stock is not a `problem`; the takes add up to less and the normal stock check refuses it.
+
+| `PickProblem` | When |
+|---|---|
+| `Duplicate` | the same lot twice on a line |
+| `BadQuantity` | a typed quantity that is not a finite number above 0 |
+| `OverLine` | typed quantities add up to more than the line |
+| `OverFree` | a typed quantity above what the lot has free |
+| `OnlyTypedLeft` | only lots with a typed quantity still have stock |
+
+### 40.2 Contracts
+* **`InventoryAllocationStrategy`**: default methods `post_sale_takes` and `post_outflow_takes` write planned takes (lower the lots, insert allocations in order). `FifoStrategy::plan_depletion` calls the planner without picks.
+* **`InventoryService`**: `plan_stock_draws(uow, &[StockDraw { item_id, quantity, picks }]) -> Vec<PlannedStockDraw>` (read-only; `takes`, `view: LineLots`, `available`, `shortfall`), `post_sale_draw`, `post_outflow_draw`, and `add_held_lots` (adds the lots a saved line holds to its view, also used-up ones). `pick_message` words each problem with the item name, lot code and unit.
+
+### 40.3 DTOs and IPC (new fields are `#[serde(default)]`)
+| Where | Field |
+|---|---|
+| `CreateSaleItemPayload` (create, update, preview) | `lot_picks: Option<Vec<LotPick { purchase_item_id, quantity: Option<f64> }>>` |
+| `PriorLine`, `preview_lot_draw` | `lot_picks` |
+| `LotDrawLot` | `free_quantity`, `transaction_date`, `pick_order` |
+| `LotDraw` | `pick_error` (data, not an error, so the list stays on screen) |
+| `BillPreview` | `line_lots: Vec<LineLots { lots, draw_cost, pick_error }>`, one per payload line |
+
+### 40.4 Sale algorithm (`sale_service_impl.rs`)
+* **Create:** resolve lines → plan all lines → stock check → `check_picks` → insert lines → post each line's takes.
+* **Edit:** a line sent with `lot_picks` is released in full. All releases → plan → `check_picks` → writes. A line without `lot_picks` follows §33.
+* Service components are planned with the picked lines but never carry picks; picks on a service line are refused.
+* **Errors:** `ValidationError` on `lot_picks`. A shortage stays the stock error.
+
+### 40.5 Tests
+`core/lot_draw.rs` unit tests (planner rules) and `tests/lot_choice_test.rs`: draw order, typed quantities, each refusal with nothing saved, used-up lots, picks against automatic and service lines, packs, fractions, preview = saved, returns / undo / reprice / delete after a pick, and edits.

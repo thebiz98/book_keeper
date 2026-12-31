@@ -152,7 +152,7 @@ pub fn sale_payload(
                 item_id,
                 bundle_id,
                 bundle_quantity,
-                unit_price,
+                unit_price, lot_picks: None,
             })
             .collect(),
     }

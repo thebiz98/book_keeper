@@ -25,6 +25,7 @@ import {
 } from '@/components/domain/RapidBillingRow';
 import { SaleSummaryModal, type SalePaymentValues } from '@/components/domain/SaleSummaryModal';
 import { BundleCreationModal } from '@/components/domain/BundleCreationModal';
+import { LotPickDialog } from '@/components/domain/LotPickDialog';
 import { PartySelector } from '@/components/domain/PartySelector';
 import { BillFooterTotals } from '@/components/domain/BillFooterTotals';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -37,6 +38,7 @@ function toSaleItems(items: CartLine[]): CreateSalePayload['items'] {
     bundleId: it.bundleId ?? null,
     bundleQuantity: it.bundleId != null ? it.quantity : it.quantity * it.unitsPerBundle,
     unitPrice: it.bundleId != null ? it.rate : it.rate / it.unitsPerBundle,
+    ...(it.lotPicks ? { lotPicks: it.lotPicks } : {}),
   }));
 }
 
@@ -49,6 +51,7 @@ export const NewSalePage: React.FC = () => {
     totalItems,
     addItem,
     updateQuantity,
+    setLotPicks,
     removeItem,
     addCharge,
     updateChargeAmount,
@@ -67,6 +70,8 @@ export const NewSalePage: React.FC = () => {
   const [newBundle, setNewBundle] = useState<{ bundle: SavedBundle; seq: number } | null>(null);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** FR-63: the cart line whose lots are being chosen. */
+  const [lotsLineId, setLotsLineId] = useState<string | null>(null);
 
   // DD-56: every figure shown before Save comes from the backend. The bill without a payment gives
   // the line totals, charges, total and the stock check; the payment dialog adds its own preview.
@@ -89,6 +94,8 @@ export const NewSalePage: React.FC = () => {
     fetcher: (p) => api.previewSale(p, null),
   });
   const totals = preview.data;
+  const lotsIndex = items.findIndex((l) => l.lineId === lotsLineId);
+  const lotsLine = lotsIndex >= 0 ? items[lotsIndex] : null;
 
   // A refusal is about the bill as it was: any edit drops it.
   useEffect(() => setError(null), [items, charges, selectedCustomer, invoiceDate, notes]);
@@ -150,7 +157,8 @@ export const NewSalePage: React.FC = () => {
       },
       entry.quantity,
       entry.bundle,
-      entry.rate
+      entry.rate,
+      entry.lotPicks
     );
     setError(ok ? null : `Cannot add "${entry.item.name}": invalid quantity or rate`);
     return ok;
@@ -238,7 +246,13 @@ export const NewSalePage: React.FC = () => {
             setIsBundleModalOpen(true);
           }}
           newBundle={newBundle}
-          priorLines={() => items.map((l) => ({ itemId: l.itemId, quantity: l.quantity * l.unitsPerBundle }))}
+          priorLines={() =>
+            items.map((l) => ({
+              itemId: l.itemId,
+              quantity: l.quantity * l.unitsPerBundle,
+              ...(l.lotPicks ? { lotPicks: l.lotPicks } : {}),
+            }))
+          }
         />
       </div>
 
@@ -247,6 +261,8 @@ export const NewSalePage: React.FC = () => {
         <CartTable
           items={items}
           lineTotals={totals?.lineTotals}
+          lineLots={totals?.lineLots}
+          onChooseLots={setLotsLineId}
           onUpdateQuantity={handleUpdateQuantity}
           onRemoveItem={removeItem}
           onFocusSearch={() => rowRef.current?.focusSearch()}
@@ -346,6 +362,17 @@ export const NewSalePage: React.FC = () => {
         onSubmit={handleSubmit}
         onDone={handleDone}
         invoiceCode={invoiceCode}
+      />
+
+      <LotPickDialog
+        isOpen={lotsLine !== null}
+        onClose={() => setLotsLineId(null)}
+        itemName={lotsLine?.name ?? ''}
+        baseUnit={lotsLine?.baseUnit ?? ''}
+        needed={lotsLine ? lotsLine.quantity * lotsLine.unitsPerBundle : 0}
+        line={totals?.lineLots?.[lotsIndex] ?? null}
+        picks={lotsLine?.lotPicks ?? []}
+        onChange={(picks) => lotsLine && setLotPicks(lotsLine.lineId, picks)}
       />
 
       <BundleCreationModal

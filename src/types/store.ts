@@ -3,7 +3,7 @@
  * Compatible with docs/book_keeper_UI_LLD.md and src/__tests__/modules.d.ts.
  */
 
-import type { PaymentStatus } from './index';
+import type { LotPick, PaymentStatus } from './index';
 
 export interface CartItem {
   itemId: number;
@@ -17,6 +17,8 @@ export interface CartItem {
   rate: number;
   mrp?: number | null;
   defaultSalePrice?: number;
+  /** FR-63: the lots picked for this line, in order; absent = oldest first. */
+  lotPicks?: LotPick[];
 }
 
 export interface ItemInput {

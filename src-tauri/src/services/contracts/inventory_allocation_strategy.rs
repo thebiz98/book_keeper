@@ -152,6 +152,61 @@ pub trait InventoryAllocationStrategy: Send + Sync {
         quantity: f64,
     ) -> Result<OutflowDepletionResult, AppError>;
 
+    /// FR-63: writes planned `(lot id, units)` takes of a sale line in the given order: lowers each
+    /// lot and logs one `SaleStockAllocation` per take. The caller planned them (`core::lot_draw`)
+    /// from the lots as they are now; more than a lot holds is a `STOCK_INVARIANT`.
+    fn post_sale_takes(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        takes: &[(i64, f64)],
+    ) -> Result<DepletionResult, AppError> {
+        let mut total_cogs = 0.0;
+        let mut allocations = Vec::with_capacity(takes.len());
+        for &(lot_id, take) in takes {
+            let unit_cost = lower_lot(uow, lot_id, take)?;
+            let mut alloc = SaleStockAllocation {
+                id: 0,
+                sale_item_id,
+                purchase_item_id: lot_id,
+                quantity_depleted: take,
+                returned_quantity: 0.0,
+                unit_cost,
+            };
+            alloc.id = uow.allocations().create_allocation(&alloc)?;
+            total_cogs += take * unit_cost;
+            allocations.push(alloc);
+        }
+        Ok(DepletionResult { total_cogs, allocations })
+    }
+
+    /// FR-63: the outflow twin of [`Self::post_sale_takes`], logging `StockOutflowAllocation` rows.
+    fn post_outflow_takes(
+        &self,
+        uow: &mut dyn TransactionContext,
+        source_type: OutflowSourceType,
+        source_id: i64,
+        takes: &[(i64, f64)],
+    ) -> Result<OutflowDepletionResult, AppError> {
+        let mut total_cost = 0.0;
+        let mut allocations = Vec::with_capacity(takes.len());
+        for &(lot_id, take) in takes {
+            let unit_cost = lower_lot(uow, lot_id, take)?;
+            let mut alloc = StockOutflowAllocation {
+                id: 0,
+                source_type,
+                source_id,
+                purchase_item_id: lot_id,
+                quantity_depleted: take,
+                unit_cost,
+            };
+            alloc.id = uow.outflow_allocations().create_allocation(&alloc)?;
+            total_cost += take * unit_cost;
+            allocations.push(alloc);
+        }
+        Ok(OutflowDepletionResult { total_cost, allocations })
+    }
+
     /// FR-31: lots with `remaining_quantity > EPS` in the order this strategy would deplete them
     /// (FIFO = oldest first). Read-only.
     fn open_lots_in_draw_order(
@@ -189,7 +244,43 @@ pub trait InventoryAllocationStrategy: Send + Sync {
     }
 }
 
+/// Takes `take` units off a lot and returns its unit cost.
+fn lower_lot(uow: &mut dyn TransactionContext, lot_id: i64, take: f64) -> Result<f64, AppError> {
+    let lot = uow
+        .purchases()
+        .find_purchase_item_by_id(lot_id)?
+        .ok_or_else(|| AppError::not_found("PurchaseItem", lot_id.to_string()))?;
+    let left = lot.remaining_quantity - take;
+    if left < -EPS {
+        return Err(AppError::BillLocked {
+            code: "STOCK_INVARIANT".to_string(),
+            message: format!("A lot of '{}' has less stock than planned. Nothing was changed.", lot.item_name),
+        });
+    }
+    uow.purchases().update_remaining_quantity(lot_id, left.max(0.0))?;
+    Ok(lot.unit_cost)
+}
+
 impl<T: InventoryAllocationStrategy + ?Sized> InventoryAllocationStrategy for std::sync::Arc<T> {
+    fn post_sale_takes(
+        &self,
+        uow: &mut dyn TransactionContext,
+        sale_item_id: i64,
+        takes: &[(i64, f64)],
+    ) -> Result<DepletionResult, AppError> {
+        (**self).post_sale_takes(uow, sale_item_id, takes)
+    }
+
+    fn post_outflow_takes(
+        &self,
+        uow: &mut dyn TransactionContext,
+        source_type: OutflowSourceType,
+        source_id: i64,
+        takes: &[(i64, f64)],
+    ) -> Result<OutflowDepletionResult, AppError> {
+        (**self).post_outflow_takes(uow, source_type, source_id, takes)
+    }
+
     fn validate_stock_availability(
         &self,
         uow: &mut dyn TransactionContext,
